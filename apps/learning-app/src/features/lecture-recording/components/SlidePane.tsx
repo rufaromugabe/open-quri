@@ -96,7 +96,7 @@ function SingleSlideDeck({
         <Badge variant="secondary" className="text-[11px]">
           {getLocaleNativeLabel(locale)}
         </Badge>
-        <span className="font-mono tabular-nums text-muted-foreground">
+        <span className="font-mono tabular-nums text-muted-foreground" dir="ltr">
           {page} / {totalPages ?? '?'}
         </span>
       </div>

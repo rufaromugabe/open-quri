@@ -58,6 +58,36 @@ uv run quri-lecture-pipeline \
   --out ../../apps/demo-api/data/recordings/ml-basics/nn
 ```
 
+#### Auto-discover the Zoom link and slides from Quri (one command)
+
+`ingest-quri` reads the lecture's materials through the standard OpenQuri student API, the same endpoints on local `demo-api` and live Quri:
+
+- `GET /v1/courses/{course_slug}/lectures/{lecture_slug}/materials` lists the lecture materials. A `link` material whose `external_url` is a Zoom cloud recording (`zoom.us/rec/share/...`) becomes the recording source.
+- `GET /v1/materials/{material_id}` gives the slide PDF (`file_type: pdf`) and its `content_url`. The primary-source (`--source-locale`, default `ja`) PDF is downloaded into the bundle for slide alignment.
+- `GET /v1/documents/{document_id}` resolves individual language versions, so `recording.slides.documents` links each locale to Quri's own slide document. If only the primary-source slides exist, just that locale is linked.
+
+```bash
+cd tools/lecture-pipeline
+# Local demo-api (no auth needed)
+uv run quri-lecture-pipeline ingest-quri \
+  --quri-api-base http://127.0.0.1:8001 \
+  --course ml-basics --lecture nn \
+  --source-locale ja --target-lang en,es,fr,ar,hi \
+  --provider-mode mock \
+  --out ../../apps/demo-api/data/recordings/ml-basics/nn
+
+# Live Quri: token from QURI_API_TOKEN (or --quri-token / --quri-cookie).
+# With --provider-mode gemini the Zoom share link is resolved to MP4 + transcript
+# (passcode via --zoom-passcode or ZOOM_PASSCODE). Mock mode never contacts Zoom;
+# it uses --vtt, a .vtt in --fixture-dir, or a synthetic transcript.
+uv run quri-lecture-pipeline ingest-quri \
+  --quri-api-base https://<live-quri-api> \
+  --course <course_slug> --lecture <lecture_slug> \
+  --provider-mode gemini --out ./bundle
+```
+
+Add `--discover-only` to print what was found without building a bundle (the Zoom link is shown with its passcode redacted). If the lecture has no Zoom link, the command stops with a clear error. The existing local-file mode (`--vtt ...`) is unchanged.
+
 ### 3. Main Changes from Upstream `open-quri`
 
 | Area | Path | Summary |

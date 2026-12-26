@@ -3,12 +3,24 @@
 from __future__ import annotations
 
 import argparse
+import json
+import os
+import sys
 from pathlib import Path
 
 from .export import build_recording_bundle, export_recording_bundle
-from .slides import load_slide_timeline
+from .quri_source import (
+    SYNTHETIC_VTT,
+    QuriClient,
+    QuriSourceError,
+    discover_lecture_sources,
+    fetch_zoom_recording,
+    find_fixture_vtt,
+    redact_zoom_url,
+)
+from .slides import SlideSegment, load_slide_timeline
 from .translate import TranslationConfig, translate_cues
-from .vtt import parse_vtt, split_long_cues
+from .vtt import TimedCue, parse_vtt, split_long_cues
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -40,31 +52,216 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
-    raw_vtt = args.vtt.read_text(encoding="utf-8")
-    cues = split_long_cues(parse_vtt(raw_vtt), max_window_sec=args.max_window_sec)
-    timeline = load_slide_timeline(args.slides_json) if args.slides_json else []
+def build_ingest_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="quri-lecture-pipeline ingest-quri",
+        description=(
+            "Auto-discover a lecture's Zoom recording link and slide PDFs from the OpenQuri "
+            "student API (demo-api or live Quri), then build recording.json."
+        ),
+    )
+    parser.add_argument("--quri-api-base", required=True, help="e.g. http://127.0.0.1:8001")
+    parser.add_argument("--course", required=True, help="Course slug")
+    parser.add_argument("--lecture", required=True, help="Lecture slug")
+    parser.add_argument("--out", type=Path, required=True, help="Output bundle directory")
+    parser.add_argument("--quri-token", default=None, help="Bearer token (default: QURI_API_TOKEN)")
+    parser.add_argument("--quri-cookie", default=None, help="Session cookie header for live Quri")
+    parser.add_argument("--source-locale", default="ja", help="Primary source locale (default: ja)")
+    parser.add_argument(
+        "--target-lang",
+        default="en,es,fr,ar,hi",
+        help="Comma-separated target locales (default: en,es,fr,ar,hi)",
+    )
+    parser.add_argument(
+        "--zoom-passcode", default=None, help="Zoom passcode (default: ZOOM_PASSCODE)"
+    )
+    parser.add_argument(
+        "--vtt", type=Path, default=None, help="Use this transcript instead of Zoom's"
+    )
+    parser.add_argument("--slides-json", type=Path, default=None, help="Optional slides.json path")
+    parser.add_argument(
+        "--fixture-dir",
+        type=Path,
+        default=None,
+        help="Local fixtures (*.vtt, slides.json) used in mock mode instead of Zoom",
+    )
+    parser.add_argument(
+        "--provider-mode",
+        default=None,
+        choices=["mock", "gemini"],
+        help="Provider mode (default: PROVIDER_MODE env or mock)",
+    )
+    parser.add_argument("--max-window-sec", type=float, default=15.0)
+    parser.add_argument(
+        "--discover-only",
+        action="store_true",
+        help="Only print the discovered sources (Zoom link redacted) and exit",
+    )
+    return parser
 
-    targets = [code.strip() for code in args.target_lang.split(",") if code.strip()]
-    cfg = TranslationConfig(provider_mode=args.provider_mode, source_locale=args.source_lang)
 
+def _build_bundle(
+    *,
+    raw_vtt: str,
+    source_locale: str,
+    targets: list[str],
+    provider_mode: str,
+    max_window_sec: float,
+    timeline: list[SlideSegment],
+    slide_material_id: str | None = None,
+    slide_documents: dict[str, str] | None = None,
+):
+    cues: list[TimedCue] = split_long_cues(parse_vtt(raw_vtt), max_window_sec=max_window_sec)
+    cfg = TranslationConfig(provider_mode=provider_mode, source_locale=source_locale)
     translations: dict[str, list[str]] = {}
-    media_urls: dict[str, str] = {args.source_lang: f"original-{args.source_lang}.mp4"}
+    media_urls: dict[str, str] = {source_locale: f"original-{source_locale}.mp4"}
     for target in targets:
-        if target == args.source_lang:
+        if target == source_locale:
             continue
         translations[target] = translate_cues(cues, target_locale=target, config=cfg)
         media_urls[target] = f"dubbed-{target}.mp4"
-
-    bundle = build_recording_bundle(
-        source_locale=args.source_lang,
+    return build_recording_bundle(
+        source_locale=source_locale,
         cues=cues,
         translations=translations,
         slide_timeline=timeline,
         media_urls=media_urls,
+        slide_material_id=slide_material_id,
+        slide_documents=slide_documents,
+    )
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] == "ingest-quri":
+        return ingest_quri(argv[1:])
+    args = build_parser().parse_args(argv)
+    timeline = load_slide_timeline(args.slides_json) if args.slides_json else []
+    targets = [code.strip() for code in args.target_lang.split(",") if code.strip()]
+    bundle = _build_bundle(
+        raw_vtt=args.vtt.read_text(encoding="utf-8"),
+        source_locale=args.source_lang,
+        targets=targets,
+        provider_mode=args.provider_mode,
+        max_window_sec=args.max_window_sec,
+        timeline=timeline,
     )
     out_file = export_recording_bundle(bundle, args.out)
+    print(f"Exported {len(bundle.lines)} lines across {bundle.availableLocales} -> {out_file}")
+    return 0
+
+
+def ingest_quri(argv: list[str], *, http_client=None, zoom_client=None) -> int:
+    args = build_ingest_parser().parse_args(argv)
+    provider_mode = args.provider_mode or os.environ.get("PROVIDER_MODE") or "mock"
+    if provider_mode not in ("mock", "gemini"):
+        print(f"Unsupported PROVIDER_MODE: {provider_mode}", file=sys.stderr)
+        return 2
+    targets = [code.strip() for code in args.target_lang.split(",") if code.strip()]
+
+    try:
+        with QuriClient(
+            args.quri_api_base,
+            token=args.quri_token,
+            cookie=args.quri_cookie,
+            client=http_client,
+        ) as quri:
+            sources = discover_lecture_sources(
+                quri,
+                args.course,
+                args.lecture,
+                source_locale=args.source_locale,
+                locales=targets,
+            )
+            slide_docs = sources.recording_slide_documents()
+            print(
+                f"Discovered Zoom link {redact_zoom_url(sources.zoom_url or '')}; "
+                f"slide material {sources.slide_material_id or 'none'}; "
+                f"slide documents {slide_docs or '{}'}"
+            )
+            if args.discover_only:
+                return 0
+
+            args.out.mkdir(parents=True, exist_ok=True)
+            primary = sources.primary_slides
+            if primary and primary.content_url:
+                try:
+                    pdf = quri.download(primary.content_url)
+                    pdf_path = args.out / f"slides-{primary.locale}.pdf"
+                    pdf_path.write_bytes(pdf)
+                    print(f"Downloaded primary-source slides ({primary.locale}) -> {pdf_path}")
+                except QuriSourceError as exc:
+                    print(f"Warning: {exc}", file=sys.stderr)
+            elif sources.slide_material_id is None:
+                print("Warning: no slide PDF found in lecture materials.", file=sys.stderr)
+    except QuriSourceError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+    vtt_path: Path | None = args.vtt
+    if provider_mode == "mock":
+        vtt_path = vtt_path or find_fixture_vtt(args.fixture_dir)
+        raw_vtt = vtt_path.read_text(encoding="utf-8") if vtt_path else SYNTHETIC_VTT
+        if vtt_path is None:
+            print("Mock mode: using a synthetic transcript (Zoom is not contacted).")
+    else:
+        if vtt_path is None:
+            try:
+                zoom = fetch_zoom_recording(
+                    sources.zoom_url or "",
+                    args.out,
+                    passcode=args.zoom_passcode,
+                    source_locale=args.source_locale,
+                    client=zoom_client,
+                )
+            except QuriSourceError as exc:
+                print(f"Error: {exc}", file=sys.stderr)
+                return 1
+            vtt_path = zoom.transcript_path
+            if vtt_path is None:
+                print(
+                    "Error: Zoom returned no transcript. Run ASR or pass --vtt.",
+                    file=sys.stderr,
+                )
+                return 1
+        raw_vtt = vtt_path.read_text(encoding="utf-8")
+
+    slides_json = args.slides_json
+    if slides_json is None and args.fixture_dir and (args.fixture_dir / "slides.json").is_file():
+        slides_json = args.fixture_dir / "slides.json"
+    timeline = load_slide_timeline(slides_json) if slides_json else []
+    if not timeline:
+        # No slide timeline given: keep every line on page 1 (contract requires slidePage >= 1).
+        end = max((c.end for c in parse_vtt(raw_vtt)), default=0.0)
+        timeline = [SlideSegment(start=0.0, end=end, page=1)]
+
+    bundle = _build_bundle(
+        raw_vtt=raw_vtt,
+        source_locale=args.source_locale,
+        targets=targets,
+        provider_mode=provider_mode,
+        max_window_sec=args.max_window_sec,
+        timeline=timeline,
+        slide_material_id=sources.slide_material_id,
+        slide_documents=slide_docs,
+    )
+    out_file = export_recording_bundle(bundle, args.out)
+    sources_file = args.out / "sources.json"
+    sources_file.write_text(
+        json.dumps(
+            {
+                "course": args.course,
+                "lecture": args.lecture,
+                "zoomMaterialId": sources.zoom_material_id,
+                "slideMaterialId": sources.slide_material_id,
+                "slideDocuments": slide_docs,
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
     print(f"Exported {len(bundle.lines)} lines across {bundle.availableLocales} -> {out_file}")
     return 0
 
