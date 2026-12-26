@@ -14,7 +14,6 @@
   "error_load_retry": "Réessayer",
   "settings_available_locales_load_failed": "Certaines langues n’ont pas pu être chargées. Veuillez réessayer plus tard.",
   "close_button": "Fermer",
-
   "common_loading": "Chargement…",
   "common_close": "Fermer",
   "common_brand_name": "Quri",
@@ -28,7 +27,6 @@
   "chat_more_actions_for": "Autres actions pour {title}",
   "chat_rename_input_for": "Renommer {title}",
   "common_date_month_day_weekday": "{weekday} {day}/{month}",
-
   "nav_home_link_aria": "Retour à l’accueil",
   "nav_sidebar_close": "Fermer la barre latérale",
   "nav_sidebar_open": "Ouvrir la barre latérale",
@@ -65,7 +63,6 @@
   "nav_recent_chats": "Discussions récentes",
   "nav_panel_open": "Ouvrir le panneau",
   "nav_side_panel": "Panneau",
-
   "home_greeting": "Que souhaitez-vous apprendre ?",
   "home_prompt_placeholder": "Saisissez votre question…",
   "home_courses_heading": "Cours suivis",
@@ -76,7 +73,6 @@
   "home_suggest_summarize": "Résumez cette séance",
   "home_suggest_explain_terms": "Expliquez les termes clés",
   "home_suggest_check_understanding": "Vérifiez ma compréhension",
-
   "changelog_title": "Quri aujourd’hui",
   "changelog_description": "Un aperçu de nos travaux en cours et des changements récents pour améliorer votre expérience d’apprentissage.",
   "changelog_roadmap_heading": "Feuille de route",
@@ -95,7 +91,6 @@
   "changelog_showcase_back": "Retour",
   "changelog_showcase_next": "Suivant",
   "changelog_showcase_done": "Terminer",
-
   "project_label": "Projet",
   "project_title_heading": "Titre",
   "project_goal_heading": "Objectif",
@@ -129,7 +124,6 @@
   "course_lecture_next_badge": "Prochaine séance",
   "course_lecture_date_unknown": "À déterminer",
   "course_closed_notice": "Ce cours n'est plus proposé. Ses supports ne sont plus consultables et le chat IA ne s'y référera plus. Vous pouvez toujours consulter vos anciens chats et l'historique de vos vérifications de compréhension.",
-
   "lecture_label": "Séance",
   "lecture_prompt_placeholder": "Posez une question sur cette séance…",
   "lecture_quiz_unavailable_label": "Test de compréhension",
@@ -146,7 +140,6 @@
   "lecture_quiz_session_score": "Bonnes réponses : {score}/{total}",
   "lecture_recent_chats_heading": "Discussions récentes",
   "lecture_materials_download_all": "Tout télécharger",
-
   "material_download_aria": "Télécharger",
   "material_download_queued": "En attente",
   "material_download_preparing": "Préparation du téléchargement",
@@ -180,7 +173,6 @@
   "material_filetype_short_text": "TXT",
   "material_filetype_short_external_link": "LIEN",
   "material_filetype_short_file": "FICHIER",
-
   "chat_input_placeholder": "Saisissez votre question…",
   "chat_empty_prompt": "Posez une question sur la séance",
   "chat_scope_all_courses": "Poser une question sur l’ensemble des cours",
@@ -289,15 +281,12 @@
   "chat_stream_weekly_usage_limit_exceeded": "Vous avez atteint la limite d’utilisation de cette semaine. La suite de la réponse n’a donc pas pu être générée. Réinitialisation : {resetTime}",
   "chat_send_weekly_usage_limit_exceeded": "Vous avez atteint la limite d’utilisation de cette semaine. Ce message ne peut donc pas être envoyé. Réinitialisation : {resetTime}",
   "chat_scroll_to_bottom": "Faire défiler jusqu’en bas",
-
   "prompt_input_search_placeholder": "Rechercher des sources…",
   "prompt_input_attached_heading": "Sources jointes",
   "prompt_input_other_heading": "Autres sources",
   "prompt_input_no_match": "Aucune source correspondante",
   "prompt_input_no_available": "Aucune source disponible à joindre",
-
   "citation_sources_count": "Sources citées : {count}",
-
   "quiz_start_heading": "Test de compréhension",
   "quiz_start_callout": "Ni votre participation ni votre score n’influencent la validation du cours",
   "quiz_start_description": "Des questions sur la séance vous seront proposées. Utilisez-les pour approfondir votre compréhension.",
@@ -307,7 +296,6 @@
   "quiz_start_skippable": "Vous pouvez passer les questions dont vous ne connaissez pas la réponse",
   "quiz_start_back_button": "Retour",
   "quiz_start_begin_button": "Commencer le test",
-
   "quiz_answer_question_label": "Question {number}",
   "quiz_answer_input_label": "Réponse",
   "quiz_answer_text_placeholder": "Saisissez votre réponse…",
@@ -317,7 +305,6 @@
   "quiz_answer_skip_button": "Passer",
   "quiz_answer_confirm_button": "Répondre",
   "quiz_answer_progress": "Question {current} / {total}",
-
   "quiz_progress_question_answered_aria": "Question {number} (répondue)",
   "quiz_progress_question_unanswered_aria": "Question {number} (sans réponse)",
   "quiz_timer_elapsed": "Temps écoulé : {time}",
@@ -325,7 +312,6 @@
   "quiz_abort_dialog_description": "Vos réponses ne seront pas enregistrées",
   "quiz_abort_continue": "Continuer",
   "quiz_abort_confirm": "Quitter",
-
   "quiz_submit_grading": "Correction en cours…",
   "quiz_submit_error_dialog_title": "Erreur",
   "quiz_submit_error_not_found_title": "Séance introuvable",
@@ -339,7 +325,6 @@
   "quiz_submit_error_dismiss_button": "Fermer",
   "quiz_submit_error_back_to_lectures_button": "Retour aux séances",
   "quiz_submit_error_back_to_lecture_button": "Retour à la séance",
-
   "quiz_result_topic_heading": "Taux de bonnes réponses par thème",
   "quiz_result_overall_heading": "Résultat du test de compréhension",
   "quiz_result_correct_summary": "Bonnes réponses : {correct} sur {total}",
@@ -354,7 +339,6 @@
   "quiz_result_user_correct_aria": "{answer} — votre réponse, correcte",
   "quiz_result_user_incorrect_aria": "{answer} — votre réponse, incorrecte",
   "quiz_result_correct_answer_aria": "{answer} — bonne réponse",
-
   "quiz_error_insufficient_title": "Pas assez de questions",
   "quiz_error_insufficient_description": "Il n’y a pas assez de questions pour commencer le test. Veuillez attendre que d’autres questions soient ajoutées.",
   "quiz_error_lecture_not_found_title": "Séance introuvable",
@@ -365,7 +349,6 @@
   "quiz_error_session_access_denied_description": "Vous n’avez pas l’autorisation de consulter le résultat de cette tentative.",
   "quiz_error_back_to_lecture": "Retour à la séance",
   "quiz_error_back_to_lectures": "Retour aux séances",
-
   "errors_app_title": "Une erreur est survenue",
   "errors_server_description": "Une erreur est survenue sur le serveur. Veuillez réessayer plus tard.",
   "errors_network_description": "Impossible de joindre le serveur. Veuillez vérifier votre connexion réseau.",
@@ -378,7 +361,6 @@
   "errors_reload_button": "Recharger",
   "errors_no_courses_title": "Aucun cours disponible",
   "errors_no_courses_description": "Aucun cours n’est disponible pour vous. Veuillez contacter votre enseignant.",
-
   "auth_error_title": "Échec de la connexion",
   "auth_error_description": "Veuillez vous reconnecter.",
   "auth_error_back_to_login": "Retour à la connexion",
@@ -394,6 +376,37 @@
   "auth_env_invalid_url": "{name} doit être une URL commençant par https://",
   "auth_msw_user_name": "Mode MSW",
   "auth_local_user_name": "Mode local",
-
-  "recommended_topic_question_template": "Qu’est-ce que {topic} ?"
+  "recommended_topic_question_template": "Qu’est-ce que {topic} ?",
+  "recording_card_title": "Enregistrement du cours (multilingue)",
+  "recording_card_description": "Regardez avec l'audio doublé, la transcription bilingue et les diapositives synchronisées.",
+  "recording_card_open": "Regarder l'enregistrement",
+  "recording_card_languages": "Langues disponibles",
+  "recording_back_to_lecture": "Retour au cours",
+  "recording_language_label": "Langue de lecture",
+  "recording_compare_original": "Comparer l'original",
+  "recording_show_original": "Afficher l'original",
+  "recording_hide_original": "Masquer l'original",
+  "recording_original_badge": "Original",
+  "recording_machine_translated_badge": "Traduction automatique",
+  "recording_captions_label": "Sous-titres",
+  "recording_captions_off": "Désactivés",
+  "recording_captions_selected": "Sélectionnée",
+  "recording_captions_source": "Original",
+  "recording_speed_label": "Vitesse",
+  "recording_transcript_title": "Transcription",
+  "recording_transcript_search_placeholder": "Rechercher dans la transcription…",
+  "recording_transcript_empty": "Aucune ligne correspondante.",
+  "recording_slide_page_chip": "Diapositive p.{page}",
+  "recording_slides_title": "Diapositives du cours",
+  "recording_slides_follow": "Suivre la vidéo",
+  "recording_slides_single": "Simple",
+  "recording_slides_side_by_side": "Côte à côte",
+  "recording_slides_language_label": "Langue des diapositives",
+  "recording_slides_unavailable": "Aucun PDF de diapositives n'est disponible pour cette langue.",
+  "recording_media_unavailable_title": "Vidéo de démonstration non encore générée",
+  "recording_media_unavailable_description": "Générez les médias de démonstration locaux pour la lecture complète. La chronologie, la transcription et la synchronisation des diapositives fonctionnent déjà.",
+  "recording_simulated_timeline": "Parcourir la chronologie (secondes)",
+  "recording_not_found_title": "Enregistrement introuvable",
+  "recording_not_found_description": "Aucun enregistrement n'est encore disponible pour ce cours.",
+  "recording_duration_minutes": "{minutes} min"
 }

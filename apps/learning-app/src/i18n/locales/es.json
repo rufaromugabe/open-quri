@@ -14,7 +14,6 @@
   "error_load_retry": "Reintentar",
   "settings_available_locales_load_failed": "No se pudieron cargar algunos idiomas. Vuelve a intentarlo más tarde.",
   "close_button": "Cerrar",
-
   "common_loading": "Cargando…",
   "common_close": "Cerrar",
   "common_brand_name": "Quri",
@@ -28,7 +27,6 @@
   "chat_more_actions_for": "Más acciones para {title}",
   "chat_rename_input_for": "Cambiar el nombre de {title}",
   "common_date_month_day_weekday": "{day}/{month} ({weekday})",
-
   "nav_home_link_aria": "Volver al inicio",
   "nav_sidebar_close": "Cerrar barra lateral",
   "nav_sidebar_open": "Abrir barra lateral",
@@ -65,7 +63,6 @@
   "nav_recent_chats": "Chats recientes",
   "nav_panel_open": "Abrir panel",
   "nav_side_panel": "Panel",
-
   "home_greeting": "¿Qué te gustaría aprender?",
   "home_prompt_placeholder": "Escribe tu pregunta...",
   "home_courses_heading": "Mis cursos",
@@ -76,7 +73,6 @@
   "home_suggest_summarize": "Resume esta clase",
   "home_suggest_explain_terms": "Explica los términos clave",
   "home_suggest_check_understanding": "Quiero comprobar lo que he aprendido",
-
   "changelog_title": "Quri al día",
   "changelog_description": "Un resumen de lo que estamos preparando y de los cambios recientes para seguir mejorando la experiencia de aprendizaje.",
   "changelog_roadmap_heading": "Hoja de ruta",
@@ -95,7 +91,6 @@
   "changelog_showcase_back": "Atrás",
   "changelog_showcase_next": "Siguiente",
   "changelog_showcase_done": "Listo",
-
   "project_label": "Proyecto",
   "project_title_heading": "Título",
   "project_goal_heading": "Objetivo",
@@ -129,7 +124,6 @@
   "course_lecture_next_badge": "Próxima clase",
   "course_lecture_date_unknown": "Por confirmar",
   "course_closed_notice": "Este curso ya no se ofrece. Ya no se pueden ver sus materiales y el chat de IA tampoco los consultará. Aún puedes consultar tus chats anteriores y el historial de comprobaciones de comprensión.",
-
   "lecture_label": "Clase",
   "lecture_prompt_placeholder": "Pregunta sobre esta clase...",
   "lecture_quiz_unavailable_label": "Autoevaluación",
@@ -146,7 +140,6 @@
   "lecture_quiz_session_score": "{score}/{total} aciertos",
   "lecture_recent_chats_heading": "Chats recientes",
   "lecture_materials_download_all": "Descargar todo",
-
   "material_download_aria": "Descargar",
   "material_download_queued": "En espera",
   "material_download_preparing": "Preparando la descarga",
@@ -180,7 +173,6 @@
   "material_filetype_short_text": "TXT",
   "material_filetype_short_external_link": "ENLACE",
   "material_filetype_short_file": "ARCHIVO",
-
   "chat_input_placeholder": "Escribe tu pregunta…",
   "chat_empty_prompt": "Haz una pregunta sobre la clase",
   "chat_scope_all_courses": "Pregunta sobre cualquiera de tus cursos",
@@ -289,15 +281,12 @@
   "chat_stream_weekly_usage_limit_exceeded": "Has alcanzado el límite de uso semanal y no se pudo generar el resto de la respuesta. El límite se restablece en: {resetTime}",
   "chat_send_weekly_usage_limit_exceeded": "Has alcanzado el límite de uso semanal y no se puede enviar este mensaje. El límite se restablece en: {resetTime}",
   "chat_scroll_to_bottom": "Ir al final",
-
   "prompt_input_search_placeholder": "Buscar fuentes…",
   "prompt_input_attached_heading": "Fuentes adjuntas",
   "prompt_input_other_heading": "Otras fuentes",
   "prompt_input_no_match": "No se encontraron fuentes coincidentes",
   "prompt_input_no_available": "No hay fuentes disponibles para adjuntar",
-
   "citation_sources_count": "{count} fuentes citadas",
-
   "quiz_start_heading": "Autoevaluación",
   "quiz_start_callout": "Ni realizar la autoevaluación ni tu puntuación afectan a los requisitos para completar el curso",
   "quiz_start_description": "Se te presentarán preguntas sobre la clase. Aprovéchalas para profundizar en lo que has aprendido.",
@@ -307,7 +296,6 @@
   "quiz_start_skippable": "Puedes omitir las preguntas que no sepas responder",
   "quiz_start_back_button": "Atrás",
   "quiz_start_begin_button": "Iniciar autoevaluación",
-
   "quiz_answer_question_label": "Pregunta {number}",
   "quiz_answer_input_label": "Respuesta",
   "quiz_answer_text_placeholder": "Escribe tu respuesta...",
@@ -317,7 +305,6 @@
   "quiz_answer_skip_button": "Omitir",
   "quiz_answer_confirm_button": "Responder",
   "quiz_answer_progress": "{current} / {total} preguntas",
-
   "quiz_progress_question_answered_aria": "Pregunta {number} (respondida)",
   "quiz_progress_question_unanswered_aria": "Pregunta {number} (sin responder)",
   "quiz_timer_elapsed": "Tiempo transcurrido: {time}",
@@ -325,7 +312,6 @@
   "quiz_abort_dialog_description": "Tus respuestas no se guardarán",
   "quiz_abort_continue": "Continuar",
   "quiz_abort_confirm": "Salir",
-
   "quiz_submit_grading": "Evaluando...",
   "quiz_submit_error_dialog_title": "Error",
   "quiz_submit_error_not_found_title": "No se encontró la clase",
@@ -339,7 +325,6 @@
   "quiz_submit_error_dismiss_button": "Cerrar",
   "quiz_submit_error_back_to_lectures_button": "Volver a las clases",
   "quiz_submit_error_back_to_lecture_button": "Volver a la clase",
-
   "quiz_result_topic_heading": "Porcentaje de aciertos por tema",
   "quiz_result_overall_heading": "Resultado de la autoevaluación",
   "quiz_result_correct_summary": "{correct} de {total} respuestas correctas",
@@ -354,7 +339,6 @@
   "quiz_result_user_correct_aria": "{answer} — tu respuesta, correcta",
   "quiz_result_user_incorrect_aria": "{answer} — tu respuesta, incorrecta",
   "quiz_result_correct_answer_aria": "{answer} — respuesta correcta",
-
   "quiz_error_insufficient_title": "No hay suficientes preguntas",
   "quiz_error_insufficient_description": "No hay suficientes preguntas para iniciar la autoevaluación. Espera a que se añadan más.",
   "quiz_error_lecture_not_found_title": "No se encontró la clase",
@@ -365,7 +349,6 @@
   "quiz_error_session_access_denied_description": "No tienes permiso para ver el resultado de este intento.",
   "quiz_error_back_to_lecture": "Volver a la clase",
   "quiz_error_back_to_lectures": "Volver a las clases",
-
   "errors_app_title": "Se produjo un error",
   "errors_server_description": "Se produjo un error en el servidor. Vuelve a intentarlo más tarde.",
   "errors_network_description": "No se pudo conectar con el servidor. Comprueba tu conexión a la red.",
@@ -378,7 +361,6 @@
   "errors_reload_button": "Recargar",
   "errors_no_courses_title": "No hay cursos disponibles",
   "errors_no_courses_description": "No hay cursos en los que puedas participar. Ponte en contacto con tu docente.",
-
   "auth_error_title": "No se pudo iniciar sesión",
   "auth_error_description": "Vuelve a iniciar sesión.",
   "auth_error_back_to_login": "Volver al inicio de sesión",
@@ -394,6 +376,37 @@
   "auth_env_invalid_url": "{name} debe ser una URL que empiece por https://",
   "auth_msw_user_name": "Modo MSW",
   "auth_local_user_name": "Modo local",
-
-  "recommended_topic_question_template": "¿Qué es {topic}?"
+  "recommended_topic_question_template": "¿Qué es {topic}?",
+  "recording_card_title": "Grabación de la clase (multilingüe)",
+  "recording_card_description": "Mira la clase con audio doblado, transcripción bilingüe y diapositivas sincronizadas.",
+  "recording_card_open": "Ver grabación",
+  "recording_card_languages": "Idiomas disponibles",
+  "recording_back_to_lecture": "Volver a la clase",
+  "recording_language_label": "Idioma de reproducción",
+  "recording_compare_original": "Comparar original",
+  "recording_show_original": "Mostrar original",
+  "recording_hide_original": "Ocultar original",
+  "recording_original_badge": "Original",
+  "recording_machine_translated_badge": "Traducción automática",
+  "recording_captions_label": "Subtítulos",
+  "recording_captions_off": "Desactivados",
+  "recording_captions_selected": "Seleccionado",
+  "recording_captions_source": "Original",
+  "recording_speed_label": "Velocidad",
+  "recording_transcript_title": "Transcripción",
+  "recording_transcript_search_placeholder": "Buscar en la transcripción…",
+  "recording_transcript_empty": "No se encontraron líneas coincidentes.",
+  "recording_slide_page_chip": "Diapositiva p.{page}",
+  "recording_slides_title": "Diapositivas de la clase",
+  "recording_slides_follow": "Seguir vídeo",
+  "recording_slides_single": "Individual",
+  "recording_slides_side_by_side": "Lado a lado",
+  "recording_slides_language_label": "Idioma de diapositivas",
+  "recording_slides_unavailable": "No hay PDF de diapositivas disponible para este idioma.",
+  "recording_media_unavailable_title": "El vídeo de demostración aún no se ha generado",
+  "recording_media_unavailable_description": "Genera los archivos multimedia locales para reproducir audio y vídeo. La línea de tiempo, la transcripción y las diapositivas ya funcionan.",
+  "recording_simulated_timeline": "Desplazar línea de tiempo (segundos)",
+  "recording_not_found_title": "Grabación no encontrada",
+  "recording_not_found_description": "Aún no hay ninguna grabación disponible para esta clase.",
+  "recording_duration_minutes": "{minutes} min"
 }

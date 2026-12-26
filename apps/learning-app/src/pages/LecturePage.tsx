@@ -99,6 +99,12 @@ function LectureContent({ courseSlug, lectureSlug }: { courseSlug: string; lectu
     { params: { path: { course_slug: courseSlug, lecture_slug: lectureSlug } } },
     { enabled: !quizDisabled }
   )
+  const { data: recordingData } = $api.useQuery(
+    'get',
+    '/v1/courses/{course_slug}/lectures/{lecture_slug}/recording',
+    { params: { path: { course_slug: courseSlug, lecture_slug: lectureSlug } } },
+    { retry: false }
+  )
   const { data: sessionsData } = $api.useQuery(
     'get',
     '/v1/courses/{course_slug}/lectures/{lecture_slug}/quiz/my-sessions',
@@ -248,6 +254,15 @@ function LectureContent({ courseSlug, lectureSlug }: { courseSlug: string; lectu
       titleLocale={lecture.title_locale}
       promptSuggestions={recommendedQuestions}
       materials={materials}
+      recordingSummary={
+        recordingData
+          ? {
+              duration: recordingData.duration,
+              availableLocales: recordingData.availableLocales,
+            }
+          : null
+      }
+      onRecordingClick={() => navigate(`/courses/${courseSlug}/lectures/${lectureSlug}/recording`)}
       quizSummary={quizSummary}
       quizSessions={quizSessions}
       isQuizAvailable={isQuizAvailable}

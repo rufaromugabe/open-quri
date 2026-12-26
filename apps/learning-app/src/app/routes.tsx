@@ -9,6 +9,7 @@ import ChangelogPage from '@/pages/ChangelogPage'
 import CoursePage from '@/pages/CoursePage'
 import LecturePage from '@/pages/LecturePage'
 import MaterialPage from '@/pages/MaterialPage'
+import RecordingPage from '@/pages/RecordingPage'
 import QuizPage from '@/pages/QuizPage'
 import QuizResultDetailPage from '@/pages/QuizResultDetailPage'
 import ErrorFallback from '@/components/ErrorFallback'
@@ -72,6 +73,10 @@ export default function AppRoutes() {
       </Route>
       <Route element={shell.fullScreen}>
         <Route path="/courses/:courseSlug/materials/:materialId" element={<MaterialPage />} />
+        <Route
+          path="/courses/:courseSlug/lectures/:lectureSlug/recording"
+          element={<RecordingPage />}
+        />
         <Route element={<QuizEnabledGuard />}>
           <Route path="/courses/:courseSlug/lectures/:lectureSlug/quiz" element={<QuizPage />} />
           <Route

@@ -8,6 +8,7 @@ const ALLOWED_PREFIXES = [
   'home_',
   'course_',
   'lecture_',
+  'recording_',
   'material_',
   'chat_',
   'changelog_',

@@ -14,7 +14,6 @@
   "error_load_retry": "फिर से कोशिश करें",
   "settings_available_locales_load_failed": "कुछ भाषाएँ लोड नहीं की जा सकीं। कृपया कुछ देर बाद फिर से कोशिश करें।",
   "close_button": "बंद करें",
-
   "common_loading": "लोड हो रहा है…",
   "common_close": "बंद करें",
   "common_brand_name": "Quri",
@@ -28,7 +27,6 @@
   "chat_more_actions_for": "{title} के लिए अन्य कार्रवाइयाँ",
   "chat_rename_input_for": "{title} का नाम बदलें",
   "common_date_month_day_weekday": "{day}/{month} ({weekday})",
-
   "nav_home_link_aria": "मुखपृष्ठ पर लौटें",
   "nav_sidebar_close": "साइडबार बंद करें",
   "nav_sidebar_open": "साइडबार खोलें",
@@ -65,7 +63,6 @@
   "nav_recent_chats": "हाल की बातचीत",
   "nav_panel_open": "पैनल खोलें",
   "nav_side_panel": "पैनल",
-
   "home_greeting": "आप क्या सीखना चाहेंगे?",
   "home_prompt_placeholder": "अपना प्रश्न लिखें...",
   "home_courses_heading": "आपके पाठ्यक्रम",
@@ -76,7 +73,6 @@
   "home_suggest_summarize": "इस व्याख्यान का सारांश बताएँ",
   "home_suggest_explain_terms": "मुख्य शब्दों के अर्थ समझाएँ",
   "home_suggest_check_understanding": "मेरी समझ की जाँच करें",
-
   "changelog_title": "Quri में अभी",
   "changelog_description": "सीखने के अनुभव को बेहतर बनाने के लिए हम जिन चीज़ों पर काम कर रहे हैं और हाल में हुए बदलावों की एक झलक।",
   "changelog_roadmap_heading": "आगे की योजना",
@@ -95,7 +91,6 @@
   "changelog_showcase_back": "पीछे",
   "changelog_showcase_next": "आगे",
   "changelog_showcase_done": "पूरा हुआ",
-
   "project_label": "प्रोजेक्ट",
   "project_title_heading": "शीर्षक",
   "project_goal_heading": "लक्ष्य",
@@ -129,7 +124,6 @@
   "course_lecture_next_badge": "अगला",
   "course_lecture_date_unknown": "अभी तय नहीं",
   "course_closed_notice": "यह पाठ्यक्रम अब उपलब्ध नहीं है। इसकी सामग्री अब देखी नहीं जा सकती, और AI चैट भी इस पाठ्यक्रम की सामग्री का संदर्भ नहीं लेगा। आप अपनी पिछली चैट और समझ जाँच का इतिहास अब भी देख सकते हैं।",
-
   "lecture_label": "व्याख्यान",
   "lecture_prompt_placeholder": "इस व्याख्यान के बारे में पूछें...",
   "lecture_quiz_unavailable_label": "समझ की जाँच",
@@ -146,7 +140,6 @@
   "lecture_quiz_session_score": "{total} में से {score} सही",
   "lecture_recent_chats_heading": "हाल की बातचीत",
   "lecture_materials_download_all": "सभी डाउनलोड करें",
-
   "material_download_aria": "डाउनलोड करें",
   "material_download_queued": "बारी का इंतज़ार है",
   "material_download_preparing": "डाउनलोड की तैयारी हो रही है",
@@ -180,7 +173,6 @@
   "material_filetype_short_text": "TXT",
   "material_filetype_short_external_link": "LINK",
   "material_filetype_short_file": "FILE",
-
   "chat_input_placeholder": "अपना प्रश्न लिखें…",
   "chat_empty_prompt": "व्याख्यान के बारे में कोई प्रश्न पूछें",
   "chat_scope_all_courses": "सभी पाठ्यक्रमों के बारे में पूछें",
@@ -289,15 +281,12 @@
   "chat_stream_weekly_usage_limit_exceeded": "आप इस सप्ताह की उपयोग सीमा तक पहुँच गए हैं, इसलिए बाकी जवाब तैयार नहीं किया जा सका। सीमा रीसेट होने का समय: {resetTime}",
   "chat_send_weekly_usage_limit_exceeded": "आप इस सप्ताह की उपयोग सीमा तक पहुँच गए हैं, इसलिए यह संदेश नहीं भेजा जा सकता। सीमा रीसेट होने का समय: {resetTime}",
   "chat_scroll_to_bottom": "सबसे नीचे जाएँ",
-
   "prompt_input_search_placeholder": "स्रोत खोजें…",
   "prompt_input_attached_heading": "जोड़े गए",
   "prompt_input_other_heading": "अन्य स्रोत",
   "prompt_input_no_match": "कोई मेल खाता स्रोत नहीं मिला",
   "prompt_input_no_available": "जोड़ने के लिए कोई स्रोत उपलब्ध नहीं है",
-
   "citation_sources_count": "{count} संदर्भ",
-
   "quiz_start_heading": "समझ की जाँच",
   "quiz_start_callout": "इसे पूरा करने या इसमें मिले अंकों से पाठ्यक्रम पूरा करने की शर्तों पर कोई असर नहीं पड़ता",
   "quiz_start_description": "व्याख्यान से संबंधित प्रश्न पूछे जाएँगे। अपनी समझ को बेहतर बनाने के लिए इनका उपयोग करें।",
@@ -307,7 +296,6 @@
   "quiz_start_skippable": "जिन प्रश्नों के उत्तर नहीं जानते, उन्हें छोड़ सकते हैं",
   "quiz_start_back_button": "पीछे",
   "quiz_start_begin_button": "जाँच शुरू करें",
-
   "quiz_answer_question_label": "प्रश्न {number}",
   "quiz_answer_input_label": "उत्तर",
   "quiz_answer_text_placeholder": "अपना उत्तर लिखें...",
@@ -317,7 +305,6 @@
   "quiz_answer_skip_button": "छोड़ें",
   "quiz_answer_confirm_button": "उत्तर दें",
   "quiz_answer_progress": "{current} / {total} प्रश्न",
-
   "quiz_progress_question_answered_aria": "प्रश्न {number} (उत्तर दिया गया)",
   "quiz_progress_question_unanswered_aria": "प्रश्न {number} (उत्तर नहीं दिया गया)",
   "quiz_timer_elapsed": "बीता समय: {time}",
@@ -325,7 +312,6 @@
   "quiz_abort_dialog_description": "आपके उत्तर सहेजे नहीं जाएँगे",
   "quiz_abort_continue": "जारी रखें",
   "quiz_abort_confirm": "छोड़ दें",
-
   "quiz_submit_grading": "अंक दिए जा रहे हैं...",
   "quiz_submit_error_dialog_title": "त्रुटि",
   "quiz_submit_error_not_found_title": "व्याख्यान नहीं मिला",
@@ -339,7 +325,6 @@
   "quiz_submit_error_dismiss_button": "बंद करें",
   "quiz_submit_error_back_to_lectures_button": "व्याख्यानों की सूची पर लौटें",
   "quiz_submit_error_back_to_lecture_button": "व्याख्यान पर लौटें",
-
   "quiz_result_topic_heading": "विषय के अनुसार सही उत्तरों का प्रतिशत",
   "quiz_result_overall_heading": "समझ की जाँच का परिणाम",
   "quiz_result_correct_summary": "{total} में से {correct} सही",
@@ -354,7 +339,6 @@
   "quiz_result_user_correct_aria": "{answer} — आपका उत्तर, सही",
   "quiz_result_user_incorrect_aria": "{answer} — आपका उत्तर, गलत",
   "quiz_result_correct_answer_aria": "{answer} — सही उत्तर",
-
   "quiz_error_insufficient_title": "पर्याप्त प्रश्न नहीं हैं",
   "quiz_error_insufficient_description": "जाँच शुरू करने के लिए पर्याप्त प्रश्न नहीं हैं। कृपया और प्रश्न जोड़े जाने तक इंतज़ार करें।",
   "quiz_error_lecture_not_found_title": "व्याख्यान नहीं मिला",
@@ -365,7 +349,6 @@
   "quiz_error_session_access_denied_description": "आपको इस प्रयास का परिणाम देखने की अनुमति नहीं है।",
   "quiz_error_back_to_lecture": "व्याख्यान पर लौटें",
   "quiz_error_back_to_lectures": "व्याख्यानों की सूची पर लौटें",
-
   "errors_app_title": "कुछ गलत हो गया",
   "errors_server_description": "सर्वर में कोई समस्या आई। कृपया कुछ देर बाद फिर से कोशिश करें।",
   "errors_network_description": "सर्वर से संपर्क नहीं हो सका। कृपया अपना नेटवर्क कनेक्शन जाँचें।",
@@ -378,7 +361,6 @@
   "errors_reload_button": "दोबारा लोड करें",
   "errors_no_courses_title": "कोई पाठ्यक्रम उपलब्ध नहीं है",
   "errors_no_courses_description": "आपके लिए कोई पाठ्यक्रम उपलब्ध नहीं है। कृपया अपने शिक्षक से संपर्क करें।",
-
   "auth_error_title": "साइन इन नहीं हो सका",
   "auth_error_description": "कृपया दोबारा साइन इन करें।",
   "auth_error_back_to_login": "साइन इन पर लौटें",
@@ -394,6 +376,37 @@
   "auth_env_invalid_url": "{name} https:// से शुरू होने वाला URL होना चाहिए",
   "auth_msw_user_name": "MSW मोड",
   "auth_local_user_name": "स्थानीय मोड",
-
-  "recommended_topic_question_template": "{topic} क्या है?"
+  "recommended_topic_question_template": "{topic} क्या है?",
+  "recording_card_title": "लेक्चर रिकॉर्डिंग (बहुभाषी)",
+  "recording_card_description": "डब किए गए ऑडियो, द्विभाषी ट्रांसक्रिप्ट और स्लाइड-सिंक के साथ लेक्चर देखें।",
+  "recording_card_open": "रिकॉर्डिंग देखें",
+  "recording_card_languages": "उपलब्ध भाषाएँ",
+  "recording_back_to_lecture": "लेक्चर पर वापस जाएँ",
+  "recording_language_label": "प्लेबैक भाषा",
+  "recording_compare_original": "मूल से तुलना करें",
+  "recording_show_original": "मूल दिखाएँ",
+  "recording_hide_original": "मूल छिपाएँ",
+  "recording_original_badge": "मूल",
+  "recording_machine_translated_badge": "मशीनी अनुवाद",
+  "recording_captions_label": "कैप्शन",
+  "recording_captions_off": "बंद",
+  "recording_captions_selected": "चयनित भाषा",
+  "recording_captions_source": "मूल",
+  "recording_speed_label": "गति",
+  "recording_transcript_title": "ट्रांसक्रिप्ट",
+  "recording_transcript_search_placeholder": "ट्रांसक्रिप्ट खोजें…",
+  "recording_transcript_empty": "कोई मेल खाने वाली पंक्ति नहीं मिली।",
+  "recording_slide_page_chip": "स्लाइड पृ.{page}",
+  "recording_slides_title": "लेक्चर स्लाइड्स",
+  "recording_slides_follow": "वीडियो के साथ सिंक",
+  "recording_slides_single": "एकल दृश्य",
+  "recording_slides_side_by_side": "साथ-साथ",
+  "recording_slides_language_label": "स्लाइड भाषा",
+  "recording_slides_unavailable": "इस भाषा के लिए कोई स्लाइड PDF उपलब्ध नहीं है।",
+  "recording_media_unavailable_title": "डेमो वीडियो फ़ाइल अभी नहीं बनी है",
+  "recording_media_unavailable_description": "पूर्ण वीडियो/ऑडियो प्लेबैक के लिए स्थानीय डेमो मीडिया बनाएँ। टाइमलाइन, ट्रांसक्रिप्ट और स्लाइड सिंक अभी भी काम करते हैं।",
+  "recording_simulated_timeline": "टाइमलाइन स्क्रब करें (सेकंड)",
+  "recording_not_found_title": "रिकॉर्डिंग नहीं मिली",
+  "recording_not_found_description": "इस लेक्चर के लिए अभी कोई रिकॉर्डिंग उपलब्ध नहीं है।",
+  "recording_duration_minutes": "{minutes} मिनट"
 }

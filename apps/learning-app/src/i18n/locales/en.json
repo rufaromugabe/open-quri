@@ -14,7 +14,6 @@
   "error_load_retry": "Retry",
   "settings_available_locales_load_failed": "Some languages could not be loaded. Please try again later.",
   "close_button": "Close",
-
   "common_loading": "Loading…",
   "common_close": "Close",
   "common_brand_name": "Quri",
@@ -28,7 +27,6 @@
   "chat_more_actions_for": "More actions for {title}",
   "chat_rename_input_for": "Rename {title}",
   "common_date_month_day_weekday": "{month}/{day} ({weekday})",
-
   "nav_home_link_aria": "Return to home",
   "nav_sidebar_close": "Close sidebar",
   "nav_sidebar_open": "Open sidebar",
@@ -65,7 +63,6 @@
   "nav_recent_chats": "Recent chats",
   "nav_panel_open": "Open panel",
   "nav_side_panel": "Panel",
-
   "home_greeting": "What would you like to learn?",
   "home_prompt_placeholder": "Type your question...",
   "home_courses_heading": "Enrolled courses",
@@ -76,7 +73,6 @@
   "home_suggest_summarize": "Summarize this lecture",
   "home_suggest_explain_terms": "Explain key terms",
   "home_suggest_check_understanding": "Check my understanding",
-
   "changelog_title": "Quri Now",
   "changelog_description": "A concise view of what we are working on and what recently changed as we keep improving the learning experience.",
   "changelog_roadmap_heading": "Roadmap",
@@ -95,7 +91,6 @@
   "changelog_showcase_back": "Back",
   "changelog_showcase_next": "Next",
   "changelog_showcase_done": "Done",
-
   "project_label": "Project",
   "project_title_heading": "Title",
   "project_goal_heading": "Goal",
@@ -129,7 +124,6 @@
   "course_lecture_next_badge": "Up next",
   "course_lecture_date_unknown": "TBD",
   "course_closed_notice": "This course is no longer offered. You can no longer view its materials, and the AI chat will no longer refer to them. You can still review your past chats and understanding check history.",
-
   "lecture_label": "Lecture",
   "lecture_prompt_placeholder": "Ask about this lecture...",
   "lecture_quiz_unavailable_label": "Understanding check",
@@ -154,7 +148,6 @@
   "lecture_materials_download_all_failed": "Could not fetch the materials. Saving has not started.",
   "lecture_materials_download_archive_failed": "Failed to create or prepare the ZIP for saving. Saving the ZIP has not started.",
   "lecture_materials_download_too_large": "Bulk downloads are limited to 100MB in total. Saving the ZIP has not started.",
-
   "material_download_aria": "Download",
   "material_download_included_in_archive": "Included in the bulk download",
   "material_download_queued": "Waiting",
@@ -190,7 +183,6 @@
   "material_filetype_short_text": "TXT",
   "material_filetype_short_external_link": "LINK",
   "material_filetype_short_file": "FILE",
-
   "chat_input_placeholder": "Type your question…",
   "chat_empty_prompt": "Ask a question about the lecture",
   "chat_scope_all_courses": "Ask across all courses",
@@ -299,15 +291,12 @@
   "chat_stream_weekly_usage_limit_exceeded": "You've reached this week's usage limit, so the rest of the response couldn't be generated. Resets at: {resetTime}",
   "chat_send_weekly_usage_limit_exceeded": "You've reached this week's usage limit, so this message can't be sent. Resets at: {resetTime}",
   "chat_scroll_to_bottom": "Scroll to bottom",
-
   "prompt_input_search_placeholder": "Search sources…",
   "prompt_input_attached_heading": "Attached",
   "prompt_input_other_heading": "Other sources",
   "prompt_input_no_match": "No matching sources",
   "prompt_input_no_available": "No sources available to attach",
-
   "citation_sources_count": "{count} citations",
-
   "quiz_start_heading": "Understanding check",
   "quiz_start_callout": "Neither completion nor your score affects course progress",
   "quiz_start_description": "Questions related to the lecture will be presented. Use them to deepen your own understanding.",
@@ -317,7 +306,6 @@
   "quiz_start_skippable": "You can skip questions you don't know",
   "quiz_start_back_button": "Back",
   "quiz_start_begin_button": "Start the check",
-
   "quiz_answer_question_label": "Q{number}",
   "quiz_answer_input_label": "Answer",
   "quiz_answer_text_placeholder": "Enter your answer...",
@@ -327,7 +315,6 @@
   "quiz_answer_skip_button": "Skip",
   "quiz_answer_confirm_button": "Answer",
   "quiz_answer_progress": "{current} / {total} questions",
-
   "quiz_progress_question_answered_aria": "Question {number} (answered)",
   "quiz_progress_question_unanswered_aria": "Question {number} (unanswered)",
   "quiz_timer_elapsed": "Elapsed: {time}",
@@ -335,7 +322,6 @@
   "quiz_abort_dialog_description": "Your answers will not be saved",
   "quiz_abort_continue": "Continue",
   "quiz_abort_confirm": "Quit",
-
   "quiz_submit_grading": "Grading...",
   "quiz_submit_error_dialog_title": "Error",
   "quiz_submit_error_not_found_title": "Lecture not found",
@@ -349,7 +335,6 @@
   "quiz_submit_error_dismiss_button": "Dismiss",
   "quiz_submit_error_back_to_lectures_button": "Back to lectures",
   "quiz_submit_error_back_to_lecture_button": "Back to lecture",
-
   "quiz_result_topic_heading": "Accuracy by topic",
   "quiz_result_overall_heading": "Understanding check result",
   "quiz_result_correct_summary": "{correct} of {total} correct",
@@ -364,7 +349,6 @@
   "quiz_result_user_correct_aria": "{answer} — your answer, correct",
   "quiz_result_user_incorrect_aria": "{answer} — your answer, incorrect",
   "quiz_result_correct_answer_aria": "{answer} — correct answer",
-
   "quiz_error_insufficient_title": "Not enough questions",
   "quiz_error_insufficient_description": "There are not enough questions to start the check. Please wait until more are added.",
   "quiz_error_lecture_not_found_title": "Lecture not found",
@@ -375,7 +359,6 @@
   "quiz_error_session_access_denied_description": "You do not have permission to view this attempt result.",
   "quiz_error_back_to_lecture": "Back to lecture",
   "quiz_error_back_to_lectures": "Back to lectures",
-
   "errors_app_title": "Something went wrong",
   "errors_server_description": "A server error occurred. Please try again later.",
   "errors_network_description": "Could not reach the server. Please check your network connection.",
@@ -388,7 +371,6 @@
   "errors_reload_button": "Reload",
   "errors_no_courses_title": "No courses available",
   "errors_no_courses_description": "There are no courses you can take. Please contact your instructor.",
-
   "auth_error_title": "Sign-in failed",
   "auth_error_description": "Please sign in again.",
   "auth_error_back_to_login": "Back to sign-in",
@@ -404,6 +386,37 @@
   "auth_env_invalid_url": "{name} must be a URL starting with https://",
   "auth_msw_user_name": "MSW mode",
   "auth_local_user_name": "Local mode",
-
-  "recommended_topic_question_template": "What is {topic}?"
+  "recommended_topic_question_template": "What is {topic}?",
+  "recording_card_title": "Lecture recording (multilingual)",
+  "recording_card_description": "Watch with dubbed audio, bilingual transcript, and slide-synced pages.",
+  "recording_card_open": "Watch recording",
+  "recording_card_languages": "Available languages",
+  "recording_back_to_lecture": "Back to lecture",
+  "recording_language_label": "Playback language",
+  "recording_compare_original": "Compare original",
+  "recording_show_original": "Show original",
+  "recording_hide_original": "Hide original",
+  "recording_original_badge": "Original",
+  "recording_machine_translated_badge": "Machine-translated",
+  "recording_captions_label": "Captions",
+  "recording_captions_off": "Off",
+  "recording_captions_selected": "Selected",
+  "recording_captions_source": "Original",
+  "recording_speed_label": "Speed",
+  "recording_transcript_title": "Transcript",
+  "recording_transcript_search_placeholder": "Search transcript…",
+  "recording_transcript_empty": "No matching transcript lines.",
+  "recording_slide_page_chip": "Slide p.{page}",
+  "recording_slides_title": "Lecture slides",
+  "recording_slides_follow": "Follow video",
+  "recording_slides_single": "Single",
+  "recording_slides_side_by_side": "Side by side",
+  "recording_slides_language_label": "Slide language",
+  "recording_slides_unavailable": "No slide PDF is available for this language.",
+  "recording_media_unavailable_title": "Demo video file not generated yet",
+  "recording_media_unavailable_description": "Generate local demo media for full video/audio playback. The timeline scrubber, transcript sync, and slide navigation work right away.",
+  "recording_simulated_timeline": "Scrub timeline (seconds)",
+  "recording_not_found_title": "Recording not found",
+  "recording_not_found_description": "No recording is available for this lecture yet.",
+  "recording_duration_minutes": "{minutes} min"
 }

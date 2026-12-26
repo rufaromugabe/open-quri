@@ -14,7 +14,6 @@
   "error_load_retry": "再試行",
   "settings_available_locales_load_failed": "一部の言語を読み込めませんでした。時間をおいて再度お試しください。",
   "close_button": "閉じる",
-
   "common_loading": "読み込み中…",
   "common_close": "閉じる",
   "common_brand_name": "Quri",
@@ -28,7 +27,6 @@
   "chat_more_actions_for": "{title}のその他の操作",
   "chat_rename_input_for": "{title}の名前を変更",
   "common_date_month_day_weekday": "{month}/{day}({weekday})",
-
   "nav_home_link_aria": "ホームに戻る",
   "nav_sidebar_close": "サイドバーを閉じる",
   "nav_sidebar_open": "サイドバーを開く",
@@ -65,7 +63,6 @@
   "nav_recent_chats": "最近のチャット",
   "nav_panel_open": "パネルを開く",
   "nav_side_panel": "パネル",
-
   "home_greeting": "何について学びますか？",
   "home_prompt_placeholder": "質問を入力...",
   "home_courses_heading": "受講中のコース",
@@ -76,7 +73,6 @@
   "home_suggest_summarize": "この講義の要点を教えて",
   "home_suggest_explain_terms": "用語を解説して",
   "home_suggest_check_understanding": "理解度をチェックしたい",
-
   "changelog_title": "Quriのいま",
   "changelog_description": "学習体験を少しずつ良くしていくために、今取り組んでいることと最近の変更をまとめています。",
   "changelog_roadmap_heading": "ロードマップ",
@@ -95,7 +91,6 @@
   "changelog_showcase_back": "戻る",
   "changelog_showcase_next": "次へ",
   "changelog_showcase_done": "完了",
-
   "project_label": "プロジェクト",
   "project_title_heading": "タイトル",
   "project_goal_heading": "ゴール",
@@ -129,7 +124,6 @@
   "course_lecture_next_badge": "次回",
   "course_lecture_date_unknown": "未定",
   "course_closed_notice": "このコースの提供は終了しました。教材は閲覧できなくなり、AI チャットもこのコースの教材を参照しません。過去のチャットや理解度チェックの履歴は引き続き確認できます。",
-
   "lecture_label": "講義",
   "lecture_prompt_placeholder": "この講義について質問...",
   "lecture_quiz_unavailable_label": "理解度チェック",
@@ -154,7 +148,6 @@
   "lecture_materials_download_all_failed": "教材を取得できず、保存を開始できませんでした。",
   "lecture_materials_download_archive_failed": "ZIPの作成・保存準備に失敗しました。ZIPの保存は開始されていません。",
   "lecture_materials_download_too_large": "一括ダウンロードは合計100MBまでです。ZIPの保存は開始されていません。",
-
   "material_download_aria": "ダウンロード",
   "material_download_included_in_archive": "一括ダウンロードに含まれています",
   "material_download_queued": "順番待ち",
@@ -190,7 +183,6 @@
   "material_filetype_short_text": "TXT",
   "material_filetype_short_external_link": "LINK",
   "material_filetype_short_file": "FILE",
-
   "chat_input_placeholder": "質問を入力…",
   "chat_empty_prompt": "講義について質問してみましょう",
   "chat_scope_all_courses": "すべてのコースを対象に質問",
@@ -299,15 +291,12 @@
   "chat_stream_weekly_usage_limit_exceeded": "今週の利用上限に達したため、回答の続きを生成できませんでした。次のリセット時刻: {resetTime}",
   "chat_send_weekly_usage_limit_exceeded": "今週の利用上限に達したため、このメッセージを送信できません。次のリセット時刻: {resetTime}",
   "chat_scroll_to_bottom": "一番下までスクロール",
-
   "prompt_input_search_placeholder": "情報源を検索…",
   "prompt_input_attached_heading": "追加済み",
   "prompt_input_other_heading": "その他の情報源",
   "prompt_input_no_match": "該当する情報源がありません",
   "prompt_input_no_available": "追加可能な情報源がありません",
-
   "citation_sources_count": "{count}件の引用元",
-
   "quiz_start_heading": "理解度チェック",
   "quiz_start_callout": "実施状況やスコアは修了要件には影響しません",
   "quiz_start_description": "講義に関連する問題が出題されます。ご自身の理解を深めるためにお役立てください。",
@@ -317,7 +306,6 @@
   "quiz_start_skippable": "わからない問題はスキップできます",
   "quiz_start_back_button": "戻る",
   "quiz_start_begin_button": "チェックを開始",
-
   "quiz_answer_question_label": "問{number}",
   "quiz_answer_input_label": "回答",
   "quiz_answer_text_placeholder": "回答を入力してください...",
@@ -327,7 +315,6 @@
   "quiz_answer_skip_button": "スキップ",
   "quiz_answer_confirm_button": "回答",
   "quiz_answer_progress": "{current} / {total}問",
-
   "quiz_progress_question_answered_aria": "問題 {number} (回答済)",
   "quiz_progress_question_unanswered_aria": "問題 {number} (未回答)",
   "quiz_timer_elapsed": "経過時間: {time}",
@@ -335,7 +322,6 @@
   "quiz_abort_dialog_description": "回答データは保存されません",
   "quiz_abort_continue": "続ける",
   "quiz_abort_confirm": "中断",
-
   "quiz_submit_grading": "採点中...",
   "quiz_submit_error_dialog_title": "エラー",
   "quiz_submit_error_not_found_title": "講義が見つかりません",
@@ -349,7 +335,6 @@
   "quiz_submit_error_dismiss_button": "やめる",
   "quiz_submit_error_back_to_lectures_button": "講義一覧へ",
   "quiz_submit_error_back_to_lecture_button": "講義に戻る",
-
   "quiz_result_topic_heading": "トピック別の正答率",
   "quiz_result_overall_heading": "理解度チェックの結果",
   "quiz_result_correct_summary": "{correct}問正解 / {total}問中",
@@ -364,7 +349,6 @@
   "quiz_result_user_correct_aria": "{answer} — あなたの回答、正解",
   "quiz_result_user_incorrect_aria": "{answer} — あなたの回答、不正解",
   "quiz_result_correct_answer_aria": "{answer} — 正解",
-
   "quiz_error_insufficient_title": "問題数が不足しています",
   "quiz_error_insufficient_description": "出題に必要な問題が不足しています。問題が追加されるまでお待ちください。",
   "quiz_error_lecture_not_found_title": "講義が見つかりません",
@@ -375,7 +359,6 @@
   "quiz_error_session_access_denied_description": "この受験結果にアクセスする権限がありません。",
   "quiz_error_back_to_lecture": "講義に戻る",
   "quiz_error_back_to_lectures": "講義一覧へ戻る",
-
   "errors_app_title": "エラーが発生しました",
   "errors_server_description": "サーバーでエラーが発生しました。しばらくしてからお試しください。",
   "errors_network_description": "サーバーに接続できませんでした。ネットワーク接続を確認してください。",
@@ -388,7 +371,6 @@
   "errors_reload_button": "再読み込み",
   "errors_no_courses_title": "コースがありません",
   "errors_no_courses_description": "受講できるコースが登録されていません。担当教員にお問い合わせください。",
-
   "auth_error_title": "認証に失敗しました",
   "auth_error_description": "ログインをやり直してください",
   "auth_error_back_to_login": "ログインへ戻る",
@@ -404,6 +386,37 @@
   "auth_env_invalid_url": "{name} は https:// で始まる URL にしてください",
   "auth_msw_user_name": "MSW モード",
   "auth_local_user_name": "ローカルモード",
-
-  "recommended_topic_question_template": "{topic}とはなんですか？"
+  "recommended_topic_question_template": "{topic}とはなんですか？",
+  "recording_card_title": "講義録画（多言語）",
+  "recording_card_description": "吹替音声・対訳文字起こし・スライド同期で講義を視聴できます。",
+  "recording_card_open": "録画を視聴",
+  "recording_card_languages": "対応言語",
+  "recording_back_to_lecture": "講義ページへ戻る",
+  "recording_language_label": "再生言語",
+  "recording_compare_original": "原文と比較",
+  "recording_show_original": "原文を表示",
+  "recording_hide_original": "原文を隠す",
+  "recording_original_badge": "原文",
+  "recording_machine_translated_badge": "機械翻訳",
+  "recording_captions_label": "字幕",
+  "recording_captions_off": "オフ",
+  "recording_captions_selected": "選択言語",
+  "recording_captions_source": "原文",
+  "recording_speed_label": "再生速度",
+  "recording_transcript_title": "対訳文字起こし",
+  "recording_transcript_search_placeholder": "文字起こしを検索…",
+  "recording_transcript_empty": "一致する発話が見つかりません。",
+  "recording_slide_page_chip": "スライド p.{page}",
+  "recording_slides_title": "講義スライド",
+  "recording_slides_follow": "動画に連動",
+  "recording_slides_single": "単一表示",
+  "recording_slides_side_by_side": "並列表示",
+  "recording_slides_language_label": "スライド言語",
+  "recording_slides_unavailable": "この言語のスライド PDF は配置されていません。",
+  "recording_media_unavailable_title": "デモ動画ファイルが未生成です",
+  "recording_media_unavailable_description": "ローカルでデモ動画を生成すると音声・映像つきで再生できます。タイムラインバーと文字起こし・スライド連動はこのまま操作できます。",
+  "recording_simulated_timeline": "タイムラインを操作（秒）",
+  "recording_not_found_title": "講義録画が見つかりません",
+  "recording_not_found_description": "この講義にはまだ録画が登録されていません。",
+  "recording_duration_minutes": "{minutes}分"
 }
