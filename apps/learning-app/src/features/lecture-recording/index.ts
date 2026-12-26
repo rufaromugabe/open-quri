@@ -14,6 +14,7 @@ export {
   resolveLineText,
   resolveMediaTrack,
   resolveSlideDocument,
+  hasRecordingMediaForLocale,
 } from './lib/locale'
 export {
   activeLineIndex,

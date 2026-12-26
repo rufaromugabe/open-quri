@@ -26,6 +26,7 @@ import { useTranslation } from '@/i18n/messages'
 import { trackEvent } from '@/lib/analytics'
 import { resolveTopicName } from '@/lib/i18n'
 import { useLocaleStore } from '@/stores/localeStore'
+import { hasRecordingMediaForLocale } from '@/features/lecture-recording'
 import {
   MATERIAL_COVER_POLL_INTERVAL_MS,
   shouldPollMaterialCovers,
@@ -257,11 +258,8 @@ function LectureContent({ courseSlug, lectureSlug }: { courseSlug: string; lectu
       recordingSummary={
         recordingData &&
         typeof recordingData.duration === 'number' &&
-        Array.isArray(recordingData.availableLocales)
-          ? {
-              duration: recordingData.duration,
-              availableLocales: recordingData.availableLocales,
-            }
+        hasRecordingMediaForLocale(recordingData.media, locale)
+          ? { duration: recordingData.duration }
           : null
       }
       onRecordingClick={() => navigate(`/courses/${courseSlug}/lectures/${lectureSlug}/recording`)}

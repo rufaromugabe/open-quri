@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
- * Zero-key generator for local demo recording MP4 files under public/demo-recording/.
- * Generates short synthetic test videos using ffmpeg (no course data, no API keys).
+ * Zero-key generator for local demo recording assets under public/demo-recording/.
+ * Generates short synthetic test videos using ffmpeg and localized synthetic slide
+ * PDFs (slides-{locale}.pdf) via generate-demo-slides.py (no course data, no API keys).
  */
 import { execFileSync } from 'node:child_process'
 import { mkdirSync } from 'node:fs'
@@ -49,4 +50,16 @@ for (const { file, color, freq } of tracks) {
     { stdio: 'ignore' }
   )
   console.log('Generated', target)
+}
+
+// 言語ごとの合成デモスライド（ja/en/es/fr/ar/hi）。PyMuPDF が無ければ動画だけ生成して案内する。
+try {
+  execFileSync('python3', [resolve(__dirname, 'generate-demo-slides.py'), outDir], {
+    stdio: 'inherit',
+  })
+} catch {
+  console.warn(
+    'Skipped localized demo slides: install PyMuPDF (pip install pymupdf) and rerun, ' +
+      'or run: python3 apps/learning-app/scripts/generate-demo-slides.py'
+  )
 }

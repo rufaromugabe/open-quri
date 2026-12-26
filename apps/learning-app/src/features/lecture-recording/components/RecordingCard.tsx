@@ -1,24 +1,22 @@
-import { PlayCircle, Languages } from 'lucide-react'
+import { PlayCircle } from 'lucide-react'
 import { Button } from '@quri/ui/button'
 import { Badge } from '@quri/ui/badge'
 import { useTranslation } from '@/i18n/messages'
-import { getLocaleNativeLabel } from '../lib/locale'
 
 export interface RecordingCardProps {
   duration: number
-  availableLocales: readonly string[]
   onOpen: () => void
 }
 
-/** 講義画面に置く録画カード。対応言語一覧と視聴ページへの導線を表示する。 */
-export function RecordingCard({ duration, availableLocales, onOpen }: RecordingCardProps) {
+/** 講義画面に置く録画カード。表示するか（現在の表示言語の動画があるか）は LecturePage が判断する。 */
+export function RecordingCard({ duration, onOpen }: RecordingCardProps) {
   const t = useTranslation()
   const minutes = Math.max(1, Math.round(duration / 60))
 
   return (
     <section
       aria-label={t('recording_card_title')}
-      className="rounded-xl border border-border bg-card/80 p-4 backdrop-blur-sm space-y-3"
+      className="rounded-xl border border-border bg-card/80 p-4 backdrop-blur-sm"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-1">
@@ -34,20 +32,6 @@ export function RecordingCard({ duration, availableLocales, onOpen }: RecordingC
           {t('recording_card_open')}
         </Button>
       </div>
-
-      {availableLocales.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5 pt-1">
-          <span className="inline-flex items-center gap-1 text-xs text-muted-foreground me-1">
-            <Languages className="size-3.5" />
-            {t('recording_card_languages')}:
-          </span>
-          {availableLocales.map((code) => (
-            <Badge key={code} variant="outline" className="text-xs font-normal">
-              {getLocaleNativeLabel(code)}
-            </Badge>
-          ))}
-        </div>
-      )}
     </section>
   )
 }

@@ -173,18 +173,22 @@ export function RecordingPlayer({
             </div>
           </div>
         )}
+      </div>
 
+      {/* 字幕は <video> の下の専用帯に出し、ネイティブの再生コントロール（シークバー・時間表示）を隠さない。 */}
+      <div
+        data-testid="recording-caption-strip"
+        className="flex min-h-11 items-center justify-center rounded-lg bg-black/90 px-3 py-1.5"
+      >
         {caption && (
-          <div
+          <span
             data-testid="recording-caption-overlay"
             lang={caption.locale}
             dir={caption.direction}
-            className="pointer-events-none absolute inset-x-4 bottom-12 flex justify-center"
+            className="max-w-full text-center text-sm font-medium leading-snug text-white"
           >
-            <span className="max-w-[90%] rounded-md bg-black/80 px-3 py-1.5 text-center text-sm font-medium leading-snug text-white shadow">
-              {caption.text}
-            </span>
-          </div>
+            {caption.text}
+          </span>
         )}
       </div>
 

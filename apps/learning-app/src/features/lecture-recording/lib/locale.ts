@@ -93,3 +93,13 @@ export function resolveSlideDocument(
   }
   return null
 }
+
+/** 現在の表示言語そのものの動画トラックがあるか（フォールバックなし）。講義画面の録画リンクの表示条件。 */
+export function hasRecordingMediaForLocale(
+  media: Record<string, RecordingMediaTrack> | null | undefined,
+  locale: string
+): boolean {
+  if (!media || typeof media !== 'object') return false
+  const track = media[locale]
+  return Boolean(track && typeof track.videoUrl === 'string' && track.videoUrl.length > 0)
+}

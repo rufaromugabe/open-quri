@@ -26,6 +26,8 @@ export interface SlidePaneProps {
   onPageChange: (page: number) => void
 }
 
+const DEMO_SLIDES_FALLBACK_URL = '/sample_landscape.pdf'
+
 function useResolvedPdfUrl(documentRef: string | null): string | null {
   const $api = useApi()
   const isDirectUrl =
@@ -64,16 +66,21 @@ function SingleSlideDeck({
   const pdfUrl = useResolvedPdfUrl(documentRef)
   const [totalPages, setTotalPages] = useState<number | null>(null)
   const [failedUrl, setFailedUrl] = useState<string | null>(null)
-  const loadError = failedUrl !== null && failedUrl === pdfUrl
+  // 生成されていないデモ用スライド（/demo-recording/slides-*.pdf）は同梱サンプル PDF にフォールバックする。
+  const [fallbackFromUrl, setFallbackFromUrl] = useState<string | null>(null)
+  const usingFallback =
+    pdfUrl !== null && fallbackFromUrl === pdfUrl && pdfUrl !== DEMO_SLIDES_FALLBACK_URL
+  const displayUrl = usingFallback ? DEMO_SLIDES_FALLBACK_URL : pdfUrl
+  const loadError = displayUrl !== null && failedUrl === displayUrl
 
   useEffect(() => {
     const sync = (handle: PdfViewerHandle | null, target: number | null) => {
       if (handle && target !== null) handle.goToPage(target)
     }
     sync(viewerRef.current, autoSyncPage)
-  }, [autoSyncPage, pdfUrl])
+  }, [autoSyncPage, displayUrl])
 
-  if (!pdfUrl || loadError) {
+  if (!displayUrl || loadError) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center text-sm text-muted-foreground">
         <Badge variant="outline">{getLocaleNativeLabel(locale)}</Badge>
@@ -104,11 +111,22 @@ function SingleSlideDeck({
           <LazyPdfViewer
             ref={viewerRef}
             mode="full"
-            url={pdfUrl}
+            url={displayUrl}
             totalPages={totalPages ?? undefined}
             onLoadSuccess={(numPages) => setTotalPages(numPages)}
             onPageChange={onPageChange}
-            onError={() => setFailedUrl(pdfUrl)}
+            onError={() => {
+              if (
+                !usingFallback &&
+                pdfUrl !== null &&
+                pdfUrl.startsWith('/demo-recording/slides-') &&
+                pdfUrl !== DEMO_SLIDES_FALLBACK_URL
+              ) {
+                setFallbackFromUrl(pdfUrl)
+                return
+              }
+              setFailedUrl(displayUrl)
+            }}
           />
         </Suspense>
       </div>

@@ -49,7 +49,7 @@ export type LectureScreenProps = Pick<
   /** API が選んだ講義タイトル翻訳の locale。省略時は本文方向を自動判定する。 */
   titleLocale?: string
   /** 講義録画サマリ（録画が存在する講義のみ表示） */
-  recordingSummary?: { duration: number; availableLocales: readonly string[] } | null
+  recordingSummary?: { duration: number } | null
   /** 録画視聴画面へ遷移するコールバック */
   onRecordingClick?: () => void
   /** 理解度テスト受験サマリ (null = 取得失敗/読み込み中) */
@@ -168,13 +168,9 @@ export function LectureScreen({
           onPromptSuggestionClick={onPromptSuggestionClick}
         />
 
-        {/* 講義録画カード（多言語録画がある場合のみ表示） */}
+        {/* 講義録画カード（現在の表示言語の動画がある場合のみ表示） */}
         {recordingSummary && onRecordingClick && (
-          <RecordingCard
-            duration={recordingSummary.duration}
-            availableLocales={recordingSummary.availableLocales}
-            onOpen={onRecordingClick}
-          />
+          <RecordingCard duration={recordingSummary.duration} onOpen={onRecordingClick} />
         )}
 
         {/* コンテンツカード（教材 + 理解度チェック） */}

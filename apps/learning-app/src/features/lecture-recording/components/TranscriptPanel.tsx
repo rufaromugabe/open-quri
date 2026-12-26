@@ -62,12 +62,13 @@ export function TranscriptPanel({
     ) => {
       const row = targetId !== null ? rows.get(targetId) : undefined
       if (!list || !row) return
-      const nextTop = revealScrollTop(
-        row.offsetTop,
-        row.offsetHeight,
-        list.scrollTop,
-        list.clientHeight
-      )
+      // offsetTop は offsetParent（ページ側の祖先）基準になり得るので、スクロール領域自身からの相対位置を使う。
+      const rowTop =
+        row.getBoundingClientRect().top -
+        list.getBoundingClientRect().top +
+        list.scrollTop -
+        list.clientTop
+      const nextTop = revealScrollTop(rowTop, row.offsetHeight, list.scrollTop, list.clientHeight)
       if (nextTop !== null) list.scrollTop = nextTop
     }
     scrollRowIntoList(listRef.current, rowRefs.current, scrollTargetId)
@@ -117,7 +118,10 @@ export function TranscriptPanel({
       </div>
 
       {/* 行リスト */}
-      <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto divide-y divide-border/60">
+      <div
+        ref={listRef}
+        className="relative min-h-0 flex-1 overflow-y-auto divide-y divide-border/60"
+      >
         {filteredLines.length === 0 ? (
           <p className="p-6 text-center text-sm text-muted-foreground">
             {t('recording_transcript_empty')}

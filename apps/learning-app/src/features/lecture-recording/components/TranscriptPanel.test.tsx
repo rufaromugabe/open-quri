@@ -62,4 +62,58 @@ describe('TranscriptPanel', () => {
     expect(screen.getByText(demo.lines[0]!.text.es!)).toBeInTheDocument()
     expect(screen.getByText(demo.lines[0]!.text.ja!)).toBeInTheDocument()
   })
+  it('keeps the first line at the top on initial load even when offsetTop is page-relative', () => {
+    const demo = buildDemoRecording('ai-basics', 'lecture-01')
+    const rect = (top: number, height: number) =>
+      ({
+        top,
+        bottom: top + height,
+        height,
+        left: 0,
+        right: 0,
+        width: 0,
+        x: 0,
+        y: top,
+        toJSON: () => ({}),
+      }) as DOMRect
+    const rectSpy = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: HTMLElement) {
+        if (this.classList.contains('overflow-y-auto')) return rect(300, 400)
+        // 行はリスト先頭から 8px の位置（リストはページ上の y=300 にある）
+        const rows = Array.from(this.parentElement?.children ?? [])
+        const index = Math.max(0, rows.indexOf(this))
+        return rect(300 + 8 + index * 80, 72)
+      })
+    const offsetSpy = vi
+      .spyOn(HTMLElement.prototype, 'offsetTop', 'get')
+      .mockImplementation(function (this: HTMLElement) {
+        // offsetParent がページ側の祖先のときのように、ページ基準の大きな値を返す
+        const rows = Array.from(this.parentElement?.children ?? [])
+        return 308 + Math.max(0, rows.indexOf(this)) * 80
+      })
+
+    try {
+      const { container } = render(
+        <TranscriptPanel
+          lines={demo.lines}
+          selectedLocale="en"
+          sourceLocale="ja"
+          currentTime={0}
+          showSourceInline={false}
+          searchQuery=""
+          onToggleShowSourceInline={vi.fn()}
+          onSearchQueryChange={vi.fn()}
+          onSeekToLine={vi.fn()}
+          onSelectSlidePage={vi.fn()}
+        />
+      )
+      const list = container.querySelector<HTMLDivElement>('.overflow-y-auto')!
+      expect(list.scrollTop).toBe(0)
+      expect(list.querySelector('[data-active="true"]')).toBe(list.firstElementChild)
+    } finally {
+      rectSpy.mockRestore()
+      offsetSpy.mockRestore()
+    }
+  })
 })

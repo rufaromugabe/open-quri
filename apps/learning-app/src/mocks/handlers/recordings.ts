@@ -44,13 +44,14 @@ export function buildDemoRecording(courseSlug: string, lectureSlug: string): Lec
     },
     slides: {
       materialId,
+      // 言語ごとの合成デモスライド（scripts/generate-demo-recording.mjs で生成、git 管理外）。
       documents: {
-        ja: '/sample_landscape.pdf',
-        en: '/sample_landscape.pdf',
-        es: '/sample_landscape.pdf',
-        fr: '/sample_landscape.pdf',
-        ar: '/sample_landscape.pdf',
-        hi: '/sample_landscape.pdf',
+        ja: '/demo-recording/slides-ja.pdf',
+        en: '/demo-recording/slides-en.pdf',
+        es: '/demo-recording/slides-es.pdf',
+        fr: '/demo-recording/slides-fr.pdf',
+        ar: '/demo-recording/slides-ar.pdf',
+        hi: '/demo-recording/slides-hi.pdf',
       },
     },
     slideTimeline: [
