@@ -31,6 +31,7 @@ from src.presentation.rest.courses import router as courses_router
 from src.presentation.rest.health import router as health_router
 from src.presentation.rest.messages import router as messages_router
 from src.presentation.rest.quiz import router as quiz_router
+from src.presentation.rest.recordings import router as recordings_router
 from src.presentation.rest.threads import router as threads_router
 from src.presentation.rest.users import router as users_router
 from src.presentation.streaming.chat import router as chat_router
@@ -191,6 +192,14 @@ def create_app(
             name="materials",
         )
 
+    recordings_path = Path(settings.recordings_dir)
+    if recordings_path.exists():
+        app.mount(
+            "/static/recordings",
+            StaticFiles(directory=str(recordings_path)),
+            name="recordings",
+        )
+
     # アプリ状態への格納
     app.state.thread_repo = thread_repo
     app.state.catalog_service = catalog_service
@@ -203,6 +212,7 @@ def create_app(
     app.include_router(health_router)
     app.include_router(users_router)
     app.include_router(courses_router)
+    app.include_router(recordings_router)
     app.include_router(threads_router)
     app.include_router(messages_router)
     app.include_router(quiz_router)

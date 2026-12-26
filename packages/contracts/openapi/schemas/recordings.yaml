@@ -1,0 +1,166 @@
+RecordingMediaTrack:
+  type: object
+  required:
+    - videoUrl
+  properties:
+    videoUrl:
+      type: string
+      description: 動画メディアの URL（ローカル配信パスまたは署名付き URL）
+      example: /demo-recording/original-ja.mp4
+    audioLabel:
+      type: string
+      description: 音声トラックの表示ラベル（省略時はロケールマスタの表記を使う）
+      example: 日本語（オリジナル）
+    machineTranslated:
+      type: boolean
+      description: 機械翻訳・音声合成で生成されたトラックかどうか
+      example: false
+
+RecordingSlides:
+  type: object
+  required:
+    - materialId
+    - documents
+  properties:
+    materialId:
+      type: string
+      nullable: true
+      description: 対応する講義スライド教材の ID
+      example: course-1-lecture-01-mat-1
+    documents:
+      type: object
+      description: 言語コードをキーとしたスライドの document ID または PDF URL のマップ
+      additionalProperties:
+        type: string
+      example:
+        ja: course-1-lecture-01-mat-1-ja
+        en: course-1-lecture-01-mat-1-en
+
+RecordingTranscriptLine:
+  type: object
+  required:
+    - idx
+    - start
+    - end
+    - speaker
+    - text
+    - slidePage
+  properties:
+    idx:
+      type: integer
+      minimum: 0
+      description: 発話行の 0 始まりインデックス
+      example: 0
+    start:
+      type: number
+      minimum: 0
+      description: 発話開始時刻（秒）
+      example: 0.0
+    end:
+      type: number
+      minimum: 0
+      description: 発話終了時刻（秒）
+      example: 11.4
+    speaker:
+      type: string
+      description: 話者名
+      example: Instructor
+    text:
+      type: object
+      description: 言語コードをキーとした発話テキストのマップ
+      additionalProperties:
+        type: string
+      example:
+        ja: 今日はマルチモーダル検索拡張生成の仕組みについて解説します。
+        en: Today we will examine how multimodal retrieval-augmented generation works.
+    slidePage:
+      type: integer
+      minimum: 1
+      nullable: true
+      description: 対応するスライドの 1 始まりページ番号
+      example: 1
+    machineTranslatedLocales:
+      type: array
+      items:
+        type: string
+      description: 機械翻訳によって生成された言語コード一覧
+      example:
+        - en
+        - es
+        - fr
+        - ar
+        - hi
+
+RecordingSlideSegment:
+  type: object
+  required:
+    - start
+    - end
+    - page
+  properties:
+    start:
+      type: number
+      minimum: 0
+      description: スライド表示開始時刻（秒）
+      example: 0.0
+    end:
+      type: number
+      minimum: 0
+      description: スライド表示終了時刻（秒）
+      example: 24.0
+    page:
+      type: integer
+      minimum: 1
+      description: 表示されているスライドの 1 始まりページ番号
+      example: 1
+
+LectureRecording:
+  type: object
+  required:
+    - sourceLocale
+    - availableLocales
+    - duration
+    - media
+    - slides
+    - lines
+    - slideTimeline
+  properties:
+    sourceLocale:
+      type: string
+      description: 原音声の言語コード（ロケールマスタの code）
+      example: ja
+    availableLocales:
+      type: array
+      items:
+        type: string
+      description: この録画で利用可能な言語コード一覧
+      example:
+        - ja
+        - en
+        - es
+        - fr
+        - ar
+        - hi
+    duration:
+      type: number
+      minimum: 0
+      description: 録画の総再生時間（秒）
+      example: 142.0
+    media:
+      type: object
+      description: 言語コードをキーとした動画・音声トラックのマップ
+      additionalProperties:
+        $ref: '#/RecordingMediaTrack'
+    slides:
+      $ref: '#/RecordingSlides'
+      nullable: true
+    lines:
+      type: array
+      items:
+        $ref: '#/RecordingTranscriptLine'
+      description: タイムスタンプとスライド番号付きの多言語文字起こし行
+    slideTimeline:
+      type: array
+      items:
+        $ref: '#/RecordingSlideSegment'
+      description: 動画の再生時刻からスライドページへの対応タイムライン

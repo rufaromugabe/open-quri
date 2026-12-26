@@ -502,6 +502,59 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
       x-authz-gate: exists(course[member])
       x-authz-filter: course[member]
+  /v1/courses/{course_slug}/lectures/{lecture_slug}/recording:
+    get:
+      operationId: getLectureRecording
+      summary: 講義録画と対訳文字起こし・スライド同期データを取得する
+      description: |
+        指定されたコースと講義の多言語録画メタデータ（原音声・吹替音声トラック、
+        対訳文字起こし、スライドページ同期タイムライン）を返す。
+      tags:
+        - lectures
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: course_slug
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: ^[a-z0-9]+(?:-[a-z0-9]+)*$
+          description: コースのslug
+        - name: lecture_slug
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: ^[a-z0-9]+(?:-[a-z0-9]+)*$
+          description: 講義のslug
+      responses:
+        '200':
+          description: 講義録画のメタデータ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LectureRecording'
+        '401':
+          description: 認証エラー（トークンが無効または期限切れ）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: コースに所属していない
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: 指定された講義の録画が存在しない
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      x-authz-gate: exists(course[member])
+      x-authz-filter: course[member]
   /v1/courses/{course_slug}/lectures/{lecture_slug}/materials:
     get:
       operationId: listLectureMaterials
@@ -1729,6 +1782,16 @@ components:
       $ref: schemas/lectures.yaml#/LectureListItem
     LectureDetail:
       $ref: schemas/lectures.yaml#/LectureDetail
+    LectureRecording:
+      $ref: schemas/recordings.yaml#/LectureRecording
+    RecordingMediaTrack:
+      $ref: schemas/recordings.yaml#/RecordingMediaTrack
+    RecordingSlides:
+      $ref: schemas/recordings.yaml#/RecordingSlides
+    RecordingTranscriptLine:
+      $ref: schemas/recordings.yaml#/RecordingTranscriptLine
+    RecordingSlideSegment:
+      $ref: schemas/recordings.yaml#/RecordingSlideSegment
     MaterialDetail:
       $ref: schemas/materials.yaml#/MaterialDetail
     MaterialListItem:

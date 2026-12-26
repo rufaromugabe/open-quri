@@ -49,6 +49,105 @@ class TopicName(BaseModel):
     name: Annotated[str, Field(min_length=1)]
 
 
+class RecordingMediaTrack(BaseModel):
+    videoUrl: Annotated[
+        str,
+        Field(
+            description="動画メディアの URL（ローカル配信パスまたは署名付き URL）",
+            examples=["/demo-recording/original-ja.mp4"],
+        ),
+    ]
+    audioLabel: Annotated[
+        str | None,
+        Field(
+            description="音声トラックの表示ラベル（省略時はロケールマスタの表記を使う）",
+            examples=["日本語（オリジナル）"],
+        ),
+    ] = None
+    machineTranslated: Annotated[
+        bool | None,
+        Field(
+            description="機械翻訳・音声合成で生成されたトラックかどうか",
+            examples=[False],
+        ),
+    ] = None
+
+
+class RecordingSlideSegment(BaseModel):
+    start: Annotated[
+        float, Field(description="スライド表示開始時刻（秒）", examples=[0.0], ge=0.0)
+    ]
+    end: Annotated[
+        float, Field(description="スライド表示終了時刻（秒）", examples=[24.0], ge=0.0)
+    ]
+    page: Annotated[
+        int,
+        Field(
+            description="表示されているスライドの 1 始まりページ番号",
+            examples=[1],
+            ge=1,
+        ),
+    ]
+
+
+class RecordingSlides(BaseModel):
+    materialId: Annotated[
+        str,
+        Field(
+            description="対応する講義スライド教材の ID",
+            examples=["course-1-lecture-01-mat-1"],
+        ),
+    ]
+    documents: Annotated[
+        dict[str, str],
+        Field(
+            description="言語コードをキーとしたスライドの document ID または PDF URL のマップ",
+            examples=[
+                {
+                    "ja": "course-1-lecture-01-mat-1-ja",
+                    "en": "course-1-lecture-01-mat-1-en",
+                }
+            ],
+        ),
+    ]
+
+
+class RecordingTranscriptLine(BaseModel):
+    idx: Annotated[
+        int, Field(description="発話行の 0 始まりインデックス", examples=[0], ge=0)
+    ]
+    start: Annotated[
+        float, Field(description="発話開始時刻（秒）", examples=[0.0], ge=0.0)
+    ]
+    end: Annotated[
+        float, Field(description="発話終了時刻（秒）", examples=[11.4], ge=0.0)
+    ]
+    speaker: Annotated[str, Field(description="話者名", examples=["Instructor"])]
+    text: Annotated[
+        dict[str, str],
+        Field(
+            description="言語コードをキーとした発話テキストのマップ",
+            examples=[
+                {
+                    "ja": "今日はマルチモーダル検索拡張生成の仕組みについて解説します。",
+                    "en": "Today we will examine how multimodal retrieval-augmented generation works.",
+                }
+            ],
+        ),
+    ]
+    slidePage: Annotated[
+        int,
+        Field(description="対応するスライドの 1 始まりページ番号", examples=[1], ge=1),
+    ]
+    machineTranslatedLocales: Annotated[
+        list[str] | None,
+        Field(
+            description="機械翻訳によって生成された言語コード一覧",
+            examples=[["en", "es", "fr", "ar", "hi"]],
+        ),
+    ] = None
+
+
 class FileType(StrEnum):
     pdf = "pdf"
     ipynb = "ipynb"
@@ -707,6 +806,38 @@ class TopicListItem(BaseModel):
     names: Annotated[list[TopicName], Field(min_length=1)]
 
 
+class LectureRecording(BaseModel):
+    sourceLocale: Annotated[
+        str,
+        Field(
+            description="原音声の言語コード（ロケールマスタの code）", examples=["ja"]
+        ),
+    ]
+    availableLocales: Annotated[
+        list[str],
+        Field(
+            description="この録画で利用可能な言語コード一覧",
+            examples=[["ja", "en", "es", "fr", "ar", "hi"]],
+        ),
+    ]
+    duration: Annotated[
+        float, Field(description="録画の総再生時間（秒）", examples=[142.0], ge=0.0)
+    ]
+    media: Annotated[
+        dict[str, RecordingMediaTrack],
+        Field(description="言語コードをキーとした動画・音声トラックのマップ"),
+    ]
+    slides: RecordingSlides
+    lines: Annotated[
+        list[RecordingTranscriptLine],
+        Field(description="タイムスタンプとスライド番号付きの多言語文字起こし行"),
+    ]
+    slideTimeline: Annotated[
+        list[RecordingSlideSegment],
+        Field(description="動画の再生時刻からスライドページへの対応タイムライン"),
+    ]
+
+
 class MaterialBase(BaseModel):
     id: Annotated[
         UUID,
@@ -1177,10 +1308,10 @@ class ChatRequest(BaseModel):
     references: Annotated[
         list[ContextReference] | None,
         Field(
-            default_factory=list,
             description="このメッセージに添付するコンテキスト参照。クライアントが送る最終集合をそのまま採用する。\nメッセージ編集（parent 指定）時も、引き継ぎたい参照はクライアントが明示的に\nここへ含めて送る（サーバは元 sequence の参照を自動でコピーしない）。\n",
+            validate_default=True,
         ),
-    ]
+    ] = []
     location: Annotated[
         Location | None,
         Field(description="ユーザーの現在地（AI のコンテキスト補助用）"),
@@ -1206,24 +1337,24 @@ class ChatMessage(BaseModel):
     citations: Annotated[
         list[Citation] | None,
         Field(
-            default_factory=list,
             description="アシスタントメッセージに添付された引用元リスト（userメッセージでは空）",
+            validate_default=True,
         ),
-    ]
+    ] = []
     references: Annotated[
         list[ContextReference] | None,
         Field(
-            default_factory=list,
             description="このメッセージに添付されたコンテキスト参照（userメッセージのみ）",
+            validate_default=True,
         ),
-    ]
+    ] = []
     trace_steps: Annotated[
         list[TraceStep] | None,
         Field(
-            default_factory=list,
             description="アシスタントメッセージに対応する推論・ツール呼び出しステップ（スレッド復元時に表示用）。\nツールが終わるたびに記録を保存するサーバーでは、回答を受け取り終える前に中断・失敗した sequence の\nuserメッセージにも、それまでに終わったステップが付く。それ以外のuserメッセージでは空。\n",
+            validate_default=True,
         ),
-    ]
+    ] = []
     sent_at: Annotated[
         AwareDatetime,
         Field(description="メッセージ送信日時", examples=["2026-03-01T09:50:00Z"]),
@@ -1309,7 +1440,7 @@ class ThreadDetail(BaseModel):
     instructor_questions: Annotated[
         list[InstructorQuestionThreadItem] | None,
         Field(
-            default_factory=list,
             description="スレッドに紐づく講師への質問一覧。AI対話本文には混ぜず、ステータス行と詳細パネルの表示に使う。",
+            validate_default=True,
         ),
-    ]
+    ] = []

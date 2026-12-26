@@ -231,6 +231,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/courses/{course_slug}/lectures/{lecture_slug}/recording": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 講義録画と対訳文字起こし・スライド同期データを取得する
+         * @description 指定されたコースと講義の多言語録画メタデータ（原音声・吹替音声トラック、
+         *     対訳文字起こし、スライドページ同期タイムライン）を返す。
+         */
+        get: operations["getLectureRecording"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/courses/{course_slug}/lectures/{lecture_slug}/materials": {
         parameters: {
             query?: never;
@@ -865,6 +886,138 @@ export interface components {
              * @example 2026-04-15T10:00:00+09:00
              */
             instructor_question_closes_at?: string | null;
+        };
+        LectureRecording: {
+            /**
+             * @description 原音声の言語コード（ロケールマスタの code）
+             * @example ja
+             */
+            sourceLocale: string;
+            /**
+             * @description この録画で利用可能な言語コード一覧
+             * @example [
+             *       "ja",
+             *       "en",
+             *       "es",
+             *       "fr",
+             *       "ar",
+             *       "hi"
+             *     ]
+             */
+            availableLocales: string[];
+            /**
+             * @description 録画の総再生時間（秒）
+             * @example 142
+             */
+            duration: number;
+            /** @description 言語コードをキーとした動画・音声トラックのマップ */
+            media: {
+                [key: string]: components["schemas"]["RecordingMediaTrack"];
+            };
+            slides: components["schemas"]["RecordingSlides"];
+            /** @description タイムスタンプとスライド番号付きの多言語文字起こし行 */
+            lines: components["schemas"]["RecordingTranscriptLine"][];
+            /** @description 動画の再生時刻からスライドページへの対応タイムライン */
+            slideTimeline: components["schemas"]["RecordingSlideSegment"][];
+        };
+        RecordingMediaTrack: {
+            /**
+             * @description 動画メディアの URL（ローカル配信パスまたは署名付き URL）
+             * @example /demo-recording/original-ja.mp4
+             */
+            videoUrl: string;
+            /**
+             * @description 音声トラックの表示ラベル（省略時はロケールマスタの表記を使う）
+             * @example 日本語（オリジナル）
+             */
+            audioLabel?: string;
+            /**
+             * @description 機械翻訳・音声合成で生成されたトラックかどうか
+             * @example false
+             */
+            machineTranslated?: boolean;
+        };
+        RecordingSlides: {
+            /**
+             * @description 対応する講義スライド教材の ID
+             * @example course-1-lecture-01-mat-1
+             */
+            materialId: string | null;
+            /**
+             * @description 言語コードをキーとしたスライドの document ID または PDF URL のマップ
+             * @example {
+             *       "ja": "course-1-lecture-01-mat-1-ja",
+             *       "en": "course-1-lecture-01-mat-1-en"
+             *     }
+             */
+            documents: {
+                [key: string]: string;
+            };
+        };
+        RecordingTranscriptLine: {
+            /**
+             * @description 発話行の 0 始まりインデックス
+             * @example 0
+             */
+            idx: number;
+            /**
+             * @description 発話開始時刻（秒）
+             * @example 0
+             */
+            start: number;
+            /**
+             * @description 発話終了時刻（秒）
+             * @example 11.4
+             */
+            end: number;
+            /**
+             * @description 話者名
+             * @example Instructor
+             */
+            speaker: string;
+            /**
+             * @description 言語コードをキーとした発話テキストのマップ
+             * @example {
+             *       "ja": "今日はマルチモーダル検索拡張生成の仕組みについて解説します。",
+             *       "en": "Today we will examine how multimodal retrieval-augmented generation works."
+             *     }
+             */
+            text: {
+                [key: string]: string;
+            };
+            /**
+             * @description 対応するスライドの 1 始まりページ番号
+             * @example 1
+             */
+            slidePage: number | null;
+            /**
+             * @description 機械翻訳によって生成された言語コード一覧
+             * @example [
+             *       "en",
+             *       "es",
+             *       "fr",
+             *       "ar",
+             *       "hi"
+             *     ]
+             */
+            machineTranslatedLocales?: string[];
+        };
+        RecordingSlideSegment: {
+            /**
+             * @description スライド表示開始時刻（秒）
+             * @example 0
+             */
+            start: number;
+            /**
+             * @description スライド表示終了時刻（秒）
+             * @example 24
+             */
+            end: number;
+            /**
+             * @description 表示されているスライドの 1 始まりページ番号
+             * @example 1
+             */
+            page: number;
         };
         MaterialDetail: components["schemas"]["MaterialBase"] & {
             /**
@@ -2404,6 +2557,58 @@ export interface operations {
                 };
             };
             /** @description 指定されたコースが存在しない */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getLectureRecording: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description コースのslug */
+                course_slug: string;
+                /** @description 講義のslug */
+                lecture_slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 講義録画のメタデータ */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LectureRecording"];
+                };
+            };
+            /** @description 認証エラー（トークンが無効または期限切れ） */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description コースに所属していない */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 指定された講義の録画が存在しない */
             404: {
                 headers: {
                     [name: string]: unknown;

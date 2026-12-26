@@ -1,0 +1,67 @@
+"""講義録画 API ルート（ローカル recordings_dir から recording.json を配信）"""
+
+import json
+import re
+from pathlib import Path
+
+from fastapi import APIRouter, HTTPException, Request, status
+from py_models import LectureRecording
+
+router = APIRouter(tags=["lectures"])
+
+_SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+
+
+def _resolve_media_url(
+    raw_url: str,
+    *,
+    public_base_url: str,
+    course_slug: str,
+    lecture_slug: str,
+) -> str:
+    """相対メディアパスを demo-api の静的配信 URL に解決する。"""
+    if raw_url.startswith(("http://", "https://", "/")):
+        return raw_url
+    cleaned = raw_url.lstrip("./")
+    base = public_base_url.rstrip("/")
+    return f"{base}/static/recordings/{course_slug}/{lecture_slug}/{cleaned}"
+
+
+@router.get(
+    "/v1/courses/{course_slug}/lectures/{lecture_slug}/recording",
+    response_model=LectureRecording,
+)
+async def get_lecture_recording(
+    course_slug: str,
+    lecture_slug: str,
+    request: Request,
+) -> LectureRecording:
+    """指定された講義の多言語録画メタデータを取得する。"""
+    if not _SLUG_RE.match(course_slug) or not _SLUG_RE.match(lecture_slug):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Recording not found: {course_slug}/{lecture_slug}",
+        )
+
+    settings = request.app.state.settings
+    recordings_root = Path(settings.recordings_dir).resolve()
+    recording_file = (recordings_root / course_slug / lecture_slug / "recording.json").resolve()
+    if not recording_file.is_relative_to(recordings_root) or not recording_file.is_file():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Recording not found: {course_slug}/{lecture_slug}",
+        )
+
+    payload = json.loads(recording_file.read_text(encoding="utf-8"))
+    media = payload.get("media")
+    if isinstance(media, dict):
+        for track in media.values():
+            if isinstance(track, dict) and isinstance(track.get("videoUrl"), str):
+                track["videoUrl"] = _resolve_media_url(
+                    track["videoUrl"],
+                    public_base_url=settings.public_base_url,
+                    course_slug=course_slug,
+                    lecture_slug=lecture_slug,
+                )
+
+    return LectureRecording.model_validate(payload)
