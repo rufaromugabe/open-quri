@@ -255,7 +255,9 @@ function LectureContent({ courseSlug, lectureSlug }: { courseSlug: string; lectu
       promptSuggestions={recommendedQuestions}
       materials={materials}
       recordingSummary={
-        recordingData
+        recordingData &&
+        typeof recordingData.duration === 'number' &&
+        Array.isArray(recordingData.availableLocales)
           ? {
               duration: recordingData.duration,
               availableLocales: recordingData.availableLocales,
