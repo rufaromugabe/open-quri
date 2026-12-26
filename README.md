@@ -1,4 +1,100 @@
-# open-quri
+# open-quri — Multilingual Lecture Recordings & Slide-Synced Dubbing
+
+## Final Assignment Work
+
+**Project Brief:** PJTg01 — Multilingual Learning Experience on Quri (Matsuo-Iwasawa Lab, AIE 2026)  
+**Primary Theme:** Theme 2 — Materials and lecture recordings in your language (with Theme 1 alignment: machine-translation indicators, one-click original comparison, and full RTL support)  
+**Author:** Rufaro Mugabe (`@rufaromugabe`)
+
+### 1. Problem & Design
+
+In Quri today, global participants can read translated PDF slides one language at a time, while Zoom lecture recordings open outside Quri with ungrounded machine captions. Long Japanese utterances frequently drift out of sync with slides, technical terms break across machine translation, and switching between one's own language and the original Japanese requires leaving the app.
+
+This fork adds a **locale-agnostic multilingual lecture-recording experience** inside OpenQuri's existing stack, driven directly by OpenQuri's locale master (`packages/contracts/locales/locales.json`: `ja`, `en`, `es`, `fr`, `ar` RTL, `hi`, plus any future locale):
+
+- **In-app split-screen lecture viewer (`apps/learning-app/src/features/lecture-recording/`):**
+  - A **Lecture recording** card on the lecture page opens a full-screen resizable split view (`/courses/:courseSlug/lectures/:lectureSlug/recording`).
+  - **Unified language switcher:** Lists all available locales with native labels from `locales.json`, defaults via Quri's fallback chain (`display_locale -> en -> sourceLocale`), preserves `currentTime` and play state across language switches, and includes a one-click button to compare with `sourceLocale`.
+  - **Bilingual transcript panel:** Highlights the active line via binary search, clicks to seek video and jump slides, displays a `Machine-translated` badge where applicable, provides one-click original text reveal (inline or per-line), supports cross-language search, and renders right-to-left (`dir="rtl"`) cleanly for Arabic (`ar`).
+  - **Slide-synced PDF pane:** Wraps `@quri/material-viewer`'s `PdfViewer` (`goToPage`), auto-follows playback via `slideTimeline`, supports switching slide languages independently, and adds a **Side-by-side** comparison mode (selected language + original `sourceLocale`).
+  - **Complete 6-language UI dictionary (O-3):** All 32 `recording_*` i18n keys are localized across `ja`, `en`, `es`, `fr`, `ar`, and `hi`.
+- **Locale-agnostic OpenAPI contract & `demo-api` support (M-3 & O-1):**
+  - Added `GET /v1/courses/{course_slug}/lectures/{lecture_slug}/recording` to `packages/contracts/openapi/root.yaml` using locale-keyed maps (`media`, `slides.documents`, `lines[].text`) so adding a new language requires zero schema changes.
+  - Implemented the matching FastAPI route and static media mount in `apps/demo-api/src/presentation/rest/recordings.py`.
+- **Offline multi-language dubbing & slide-sync pipeline (`tools/lecture-pipeline/`):**
+  - Clean `uv` workspace package porting our production Booth lecture-dubbing pipeline: WebVTT parsing with `<= 15s` window splitting, slide-page timeline mapping, spoken-text normalization (`snake_case`/markdown cleanup for TTS), slide-grounded context translation (`PROVIDER_MODE=mock` with zero keys, or live Gemini Flash / Bedrock), Modal GPU worker config (6-GPU Cohere Transcribe 2.0 ASR with 10s scaledown, 10-GPU IndexTTS-2 voicing with 20s scaledown, `/tmp` tar staging), and validated OpenQuri `recording.json` export.
+
+### 2. How to Start & Switch Display Language
+
+#### Mock mode (zero backend, zero API keys — recommended for quick evaluation)
+
+```bash
+pnpm install
+pnpm dev:mock
+```
+
+1. Open `http://localhost:5173`, navigate to any course and lecture, and click **Watch recording** on the **Lecture recording (multilingual)** card.
+2. **Switch display language:** Open **Settings** (bottom-left profile menu) and select any of the 6 supported languages (`日本語`, `English`, `Español`, `Français`, `العربية`, `हिन्दी`). The UI, transcript default language, captions, and RTL layout update immediately.
+3. *(Optional)* To generate synthetic local demo MP4 videos into gitignored `apps/learning-app/public/demo-recording/` (requires `ffmpeg`, zero API keys):
+
+```bash
+node apps/learning-app/scripts/generate-demo-recording.mjs
+```
+
+*(Even without generating local MP4s, the player provides an interactive timeline scrubber so transcript sync, language switching, RTL captions, and slide navigation work immediately.)*
+
+#### Local `demo-api` mode (O-1)
+
+Drop any `recording.json` bundle produced by `tools/lecture-pipeline` into `apps/demo-api/data/recordings/<course_slug>/<lecture_slug>/` and run `pnpm dev`:
+
+```bash
+cd tools/lecture-pipeline
+uv run quri-lecture-pipeline \
+  --vtt sample.vtt \
+  --slides-json slides.json \
+  --source-lang ja \
+  --target-lang en,es,fr,ar,hi \
+  --provider-mode mock \
+  --out ../../apps/demo-api/data/recordings/ml-basics/nn
+```
+
+### 3. Main Changes from Upstream `open-quri`
+
+| Area | Path | Summary |
+| --- | --- | --- |
+| OpenAPI contract | `packages/contracts/openapi/schemas/recordings.yaml`, `root.yaml` | Added locale-agnostic `LectureRecording` schema & endpoint; regenerated TS + Python models |
+| Demo API | `apps/demo-api/src/presentation/rest/recordings.py` | Serves local `recording.json` + `/static/recordings/` with path-traversal protection |
+| Learning App | `apps/learning-app/src/features/lecture-recording/`, `RecordingPage.tsx`, `recording-screen.tsx` | Full-screen split recording viewer, 6-locale switcher, RTL transcript, side-by-side slides |
+| Mocks & i18n | `apps/learning-app/src/mocks/handlers/recordings.ts`, `src/i18n/locales/*.json` | 100% synthetic 6-locale Multimodal RAG demo lecture; 32 `recording_*` keys in all 6 languages |
+| Pipeline CLI | `tools/lecture-pipeline/` | Multi-language VTT `<= 15s` splitter, slide mapper, speech cleaner, `recording.json` exporter |
+
+### 4. Points We Would Like Evaluated
+
+- **Mergeability & code quality:** Follows OpenQuri's exact feature-folder boundaries, React 19 / ESLint rules (0 errors), TypeScript strict build, Storybook stories, Vitest unit/component tests, and Python `pytest` + `ruff` checks.
+- **True locale-agnosticism:** Zero hardcoded `ja`/`en` branches in the contract, UI, or pipeline; works seamlessly across all 6 locales including Arabic RTL.
+- **Zero course data (M-6):** All demo content is 100% synthetic; no Matsuo Lab course slides, recordings, transcripts, or secrets are committed.
+
+### 5. Annual Cost Estimate at ~200,000 Participants / Year (O-5)
+
+Because dubbed audio, translated transcripts, and slide-synced video are **generated once per lecture per target language** and cached on a CDN, AI compute cost scales with *lectures* rather than *participants*:
+
+- **Assumptions:** 12 lectures/course × 5 courses/year = 60 lectures/year (~90 min each), dubbed into 5 non-Japanese languages (`en`, `es`, `fr`, `ar`, `hi`), serving 200,000 participants/year (~20M lecture views/year, ~250 MB average HLS/MP4 egress per completed view).
+- **Per-lecture generation (1 language, 90 min):**
+  - ASR (Modal L4, 6 GPUs, 10s scaledown): ~$0.12 (shared across all 5 target languages)
+  - Slide-grounded translation + completeness retry (Gemini Flash / Bedrock Nova Lite): ~$0.35–$0.60
+  - Voice cloning TTS (Modal L4, 10 GPUs, 20s scaledown): ~$1.50
+  - **Total AI generation:** ~$2.00/lecture/language → **~$600/year** for 60 lectures × 5 languages (**$0.003/participant/year**).
+- **Delivery (CDN egress):** Using Cloudflare R2 (zero egress fee) or CloudFront (~$0.02–$0.05/GB at volume), static delivery dominates total operating cost (~$0/mo on R2 + $15/mo storage, or ~$0.01/view on traditional CDN).
+
+### 6. External Libraries & APIs Used
+
+- **Frontend:** Existing OpenQuri workspace packages only (React 19, Vite 7, TanStack Query, Zustand, Tailwind CSS 4, shadcn/ui, `@quri/material-viewer`, MSW 2 — MIT / Apache-2.0). No extra frontend runtime dependencies were added.
+- **Pipeline (`tools/lecture-pipeline`):** `httpx` (BSD-3-Clause), `pydantic` (MIT), optional `modal` (Apache-2.0), optional `ffmpeg` (LGPL/GPL subprocess) and `poppler`/`pdftoppm` (GPL subprocess).
+- **Optional live AI APIs (BYOK via env vars, never required in mock mode):** Google Gemini API / Amazon Bedrock (Nova Micro/Lite) for slide-grounded translation; Modal GPU (Cohere Transcribe 2.0, IndexTTS-2) for ASR & voice cloning.
+
+---
+
+# open-quri (Upstream Reference)
 
 学習支援サービス Quri の一部を、オープンソースとして公開するリポジトリです。AI × 教育の実験的なアイディアを、誰でも手元で試せる状態にすることを目指します。
 
