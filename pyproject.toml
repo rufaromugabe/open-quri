@@ -9,5 +9,6 @@ members = [
     "packages/ast-grep-rules",
     "apps/demo-api",
     "apps/desktop/backend",
+    "tools/lecture-pipeline",
 ]
 
