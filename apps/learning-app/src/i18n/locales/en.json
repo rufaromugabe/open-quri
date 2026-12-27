@@ -418,5 +418,15 @@
   "recording_simulated_timeline": "Scrub timeline (seconds)",
   "recording_not_found_title": "Recording not found",
   "recording_not_found_description": "No recording is available for this lecture yet.",
-  "recording_duration_minutes": "{minutes} min"
+  "recording_duration_minutes": "{minutes} min",
+  "recording_stage_label": "Lecture video",
+  "recording_play": "Play",
+  "recording_pause": "Pause",
+  "recording_mute": "Mute",
+  "recording_unmute": "Unmute",
+  "recording_volume": "Volume",
+  "recording_seek": "Seek",
+  "recording_fullscreen": "Fullscreen",
+  "recording_exit_fullscreen": "Exit fullscreen",
+  "recording_compare_slides": "Compare slides"
 }

@@ -408,5 +408,15 @@
   "recording_simulated_timeline": "Parcourir la chronologie (secondes)",
   "recording_not_found_title": "Enregistrement introuvable",
   "recording_not_found_description": "Aucun enregistrement n'est encore disponible pour ce cours.",
-  "recording_duration_minutes": "{minutes} min"
+  "recording_duration_minutes": "{minutes} min",
+  "recording_stage_label": "Vidéo du cours",
+  "recording_play": "Lecture",
+  "recording_pause": "Pause",
+  "recording_mute": "Couper le son",
+  "recording_unmute": "Réactiver le son",
+  "recording_volume": "Volume",
+  "recording_seek": "Position de lecture",
+  "recording_fullscreen": "Plein écran",
+  "recording_exit_fullscreen": "Quitter le plein écran",
+  "recording_compare_slides": "Comparer les diapositives"
 }

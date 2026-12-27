@@ -16,6 +16,49 @@ RecordingMediaTrack:
       description: 機械翻訳・音声合成で生成されたトラックかどうか
       example: false
 
+RecordingSpeakerBox:
+  type: object
+  required:
+    - x
+    - y
+    - width
+    - height
+  properties:
+    x:
+      type: number
+      minimum: 0
+      maximum: 1
+      description: 元動画内での話者枠の左端（0..1 に正規化した座標）
+      example: 0.0016
+    y:
+      type: number
+      minimum: 0
+      maximum: 1
+      description: 元動画内での話者枠の上端（0..1 に正規化した座標）
+      example: 0.7222
+    width:
+      type: number
+      minimum: 0
+      maximum: 1
+      description: 元動画内での話者枠の幅（0..1 に正規化）
+      example: 0.2289
+    height:
+      type: number
+      minimum: 0
+      maximum: 1
+      description: 元動画内での話者枠の高さ（0..1 に正規化）
+      example: 0.2778
+    position:
+      type: string
+      enum:
+        - bottom-left
+        - bottom-right
+        - top-right
+        - top-left
+      default: bottom-left
+      description: 統合ステージ上で話者枠の PiP を重ねる隅
+      example: bottom-left
+
 RecordingSlides:
   type: object
   required:
@@ -164,3 +207,7 @@ LectureRecording:
       items:
         $ref: '#/RecordingSlideSegment'
       description: 動画の再生時刻からスライドページへの対応タイムライン
+    speakerBox:
+      $ref: '#/RecordingSpeakerBox'
+      nullable: true
+      description: 元動画に焼き込まれた話者カメラ枠の位置（任意）。指定時は統合ステージでスライド上に話者の PiP を重ねる

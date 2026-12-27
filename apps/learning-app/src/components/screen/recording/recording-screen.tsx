@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import { Button } from '@quri/ui/button'
-import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@quri/ui/resizable'
 import {
   RecordingPlayer,
   TranscriptPanel,
@@ -15,7 +14,6 @@ import {
 } from '@/features/lecture-recording'
 import { useTranslation } from '@/i18n/messages'
 import { getContentLocaleAttributes } from '@/lib/content-locale'
-import { useIsDesktop } from '@/lib/useMediaQuery'
 
 export interface RecordingScreenProps {
   lectureTitle: string
@@ -40,7 +38,7 @@ export interface RecordingScreenProps {
   onSearchQueryChange: (query: string) => void
 }
 
-/** 講義録画の全画面スプリットビュー。左に動画＋対訳文字起こし、右にスライド PDF を並べる。 */
+/** 講義録画の統合ビュー（既定は全幅の 16:9 ビデオステージ＋下に文字起こし、「スライドを比較」で並列表示を開く）。 */
 export function RecordingScreen({
   lectureTitle,
   lectureTitleLocale,
@@ -64,14 +62,13 @@ export function RecordingScreen({
   onSearchQueryChange,
 }: RecordingScreenProps) {
   const t = useTranslation()
-  const isDesktop = useIsDesktop()
   const playerRef = useRef<RecordingPlayerHandle>(null)
   const [currentTime, setCurrentTime] = useState(0)
   const [manualSlidePage, setManualSlidePage] = useState(1)
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !e.defaultPrevented) {
+      if (e.key === 'Escape' && !e.defaultPrevented && !document.fullscreenElement) {
         onBack()
       }
     }
@@ -80,7 +77,16 @@ export function RecordingScreen({
   }, [onBack])
 
   const syncedSlidePage = activeSlidePage(recording.slideTimeline, recording.lines, currentTime)
-  const currentSlidePage = followSlides ? (syncedSlidePage ?? manualSlidePage) : manualSlidePage
+  // ステージ用: 追従中は null（スライドなし区間）をそのまま渡し、元動画を見せる
+  const stageSlidePage = followSlides ? syncedSlidePage : manualSlidePage
+  // 比較ペイン用: スライドなし区間では直前のページを保持
+  const compareSlidePage = followSlides ? (syncedSlidePage ?? manualSlidePage) : manualSlidePage
+
+  const slideDocs = recording.slides?.documents ?? {}
+  const canCompareSlides =
+    Boolean(slideDocs[recording.sourceLocale]) &&
+    Object.keys(slideDocs).some((code) => code !== recording.sourceLocale)
+  const compareOpen = slideViewMode === 'side-by-side' && canCompareSlides
 
   const handleSeekToLine = useCallback((line: RecordingTranscriptLine) => {
     playerRef.current?.seekTo(line.start)
@@ -89,54 +95,8 @@ export function RecordingScreen({
     }
   }, [])
 
-  const leftPane = (
-    <div className="flex h-full min-h-0 flex-col gap-3 p-3 overflow-hidden">
-      <RecordingPlayer
-        ref={playerRef}
-        recording={recording}
-        selectedLocale={selectedLocale}
-        currentTime={currentTime}
-        captionMode={captionMode}
-        playbackRate={playbackRate}
-        onTimeChange={setCurrentTime}
-        onSelectLocale={onSelectLocale}
-        onCaptionModeChange={onCaptionModeChange}
-        onPlaybackRateChange={onPlaybackRateChange}
-      />
-      <TranscriptPanel
-        lines={recording.lines}
-        selectedLocale={selectedLocale}
-        sourceLocale={recording.sourceLocale}
-        currentTime={currentTime}
-        showSourceInline={showSourceInline}
-        searchQuery={searchQuery}
-        onToggleShowSourceInline={onToggleShowSourceInline}
-        onSearchQueryChange={onSearchQueryChange}
-        onSeekToLine={handleSeekToLine}
-        onSelectSlidePage={setManualSlidePage}
-      />
-    </div>
-  )
-
-  const rightPane = (
-    <div className="h-full min-h-0 p-3 overflow-hidden">
-      <SlidePane
-        slides={recording.slides}
-        selectedSlideLocale={selectedSlideLocale}
-        sourceLocale={recording.sourceLocale}
-        currentPage={currentSlidePage}
-        followSlides={followSlides}
-        slideViewMode={slideViewMode}
-        onSelectSlideLocale={onSelectSlideLocale}
-        onToggleFollowSlides={onToggleFollowSlides}
-        onSlideViewModeChange={onSlideViewModeChange}
-        onPageChange={setManualSlidePage}
-      />
-    </div>
-  )
-
   return (
-    <div className="flex h-dvh flex-col bg-background overflow-hidden">
+    <div className="flex min-h-dvh flex-col bg-background">
       <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border px-4 py-2.5">
         <div className="flex min-w-0 items-center gap-3">
           <Button
@@ -158,24 +118,57 @@ export function RecordingScreen({
         </div>
       </header>
 
-      <div className="min-h-0 flex-1 overflow-hidden">
-        {isDesktop ? (
-          <ResizablePanelGroup orientation="horizontal">
-            <ResizablePanel defaultSize={52} minSize={32}>
-              {leftPane}
-            </ResizablePanel>
-            <ResizableHandle withHandle />
-            <ResizablePanel defaultSize={48} minSize={28}>
-              {rightPane}
-            </ResizablePanel>
-          </ResizablePanelGroup>
-        ) : (
-          <div className="flex h-full flex-col overflow-y-auto">
-            <div className="min-h-[65dvh] shrink-0">{leftPane}</div>
-            <div className="min-h-[55dvh] shrink-0">{rightPane}</div>
+      <main className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-3 py-4 sm:px-4">
+        <RecordingPlayer
+          ref={playerRef}
+          recording={recording}
+          selectedLocale={selectedLocale}
+          selectedSlideLocale={selectedSlideLocale}
+          currentTime={currentTime}
+          captionMode={captionMode}
+          playbackRate={playbackRate}
+          activeSlidePage={stageSlidePage}
+          compareOpen={compareOpen}
+          canCompareSlides={canCompareSlides}
+          onTimeChange={setCurrentTime}
+          onSelectLocale={onSelectLocale}
+          onCaptionModeChange={onCaptionModeChange}
+          onPlaybackRateChange={onPlaybackRateChange}
+          onToggleCompare={() => onSlideViewModeChange(compareOpen ? 'single' : 'side-by-side')}
+        />
+
+        {compareOpen && (
+          <div data-testid="recording-compare-slides" className="h-[60dvh] min-h-[320px]">
+            <SlidePane
+              slides={recording.slides}
+              selectedSlideLocale={selectedSlideLocale}
+              sourceLocale={recording.sourceLocale}
+              currentPage={compareSlidePage}
+              followSlides={followSlides}
+              slideViewMode="side-by-side"
+              onSelectSlideLocale={onSelectSlideLocale}
+              onToggleFollowSlides={onToggleFollowSlides}
+              onSlideViewModeChange={onSlideViewModeChange}
+              onPageChange={setManualSlidePage}
+            />
           </div>
         )}
-      </div>
+
+        <div className="flex h-[55dvh] min-h-[280px] flex-col">
+          <TranscriptPanel
+            lines={recording.lines}
+            selectedLocale={selectedLocale}
+            sourceLocale={recording.sourceLocale}
+            currentTime={currentTime}
+            showSourceInline={showSourceInline}
+            searchQuery={searchQuery}
+            onToggleShowSourceInline={onToggleShowSourceInline}
+            onSearchQueryChange={onSearchQueryChange}
+            onSeekToLine={handleSeekToLine}
+            onSelectSlidePage={setManualSlidePage}
+          />
+        </div>
+      </main>
     </div>
   )
 }

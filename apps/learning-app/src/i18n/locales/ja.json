@@ -418,5 +418,15 @@
   "recording_simulated_timeline": "タイムラインを操作（秒）",
   "recording_not_found_title": "講義録画が見つかりません",
   "recording_not_found_description": "この講義にはまだ録画が登録されていません。",
-  "recording_duration_minutes": "{minutes}分"
+  "recording_duration_minutes": "{minutes}分",
+  "recording_stage_label": "講義動画",
+  "recording_play": "再生",
+  "recording_pause": "一時停止",
+  "recording_mute": "ミュート",
+  "recording_unmute": "ミュート解除",
+  "recording_volume": "音量",
+  "recording_seek": "再生位置",
+  "recording_fullscreen": "全画面表示",
+  "recording_exit_fullscreen": "全画面表示を終了",
+  "recording_compare_slides": "スライドを比較"
 }

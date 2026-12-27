@@ -22,7 +22,7 @@ export function activeLineIndex(
   return answer
 }
 
-/** 再生時刻に対応するスライドの 1 始まりページ番号を返す（slideTimeline 優先、なければ発話行から補完）。 */
+/** 再生時刻に対応するスライドの 1 始まりページ番号を返す（slideTimeline 優先で隙間は null、タイムラインが空なら発話行から補完）。 */
 export function activeSlidePage(
   slideTimeline: readonly RecordingSlideSegment[],
   lines: readonly RecordingTranscriptLine[],
@@ -45,6 +45,8 @@ export function activeSlidePage(
       const seg = slideTimeline[candidate]!
       if (time <= seg.end + 0.05) return seg.page
     }
+    // タイムラインがある場合、区間の隙間はスライドなし区間（元動画をそのまま見せる）
+    return null
   }
   const idx = activeLineIndex(lines, time)
   if (idx === null) return null

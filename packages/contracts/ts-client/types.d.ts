@@ -919,6 +919,8 @@ export interface components {
             lines: components["schemas"]["RecordingTranscriptLine"][];
             /** @description 動画の再生時刻からスライドページへの対応タイムライン */
             slideTimeline: components["schemas"]["RecordingSlideSegment"][];
+            /** @description 元動画に焼き込まれた話者カメラ枠の位置（任意）。指定時は統合ステージでスライド上に話者の PiP を重ねる */
+            speakerBox?: components["schemas"]["RecordingSpeakerBox"];
         };
         RecordingMediaTrack: {
             /**
@@ -1018,6 +1020,35 @@ export interface components {
              * @example 1
              */
             page: number;
+        };
+        RecordingSpeakerBox: {
+            /**
+             * @description 元動画内での話者枠の左端（0..1 に正規化した座標）
+             * @example 0.0016
+             */
+            x: number;
+            /**
+             * @description 元動画内での話者枠の上端（0..1 に正規化した座標）
+             * @example 0.7222
+             */
+            y: number;
+            /**
+             * @description 元動画内での話者枠の幅（0..1 に正規化）
+             * @example 0.2289
+             */
+            width: number;
+            /**
+             * @description 元動画内での話者枠の高さ（0..1 に正規化）
+             * @example 0.2778
+             */
+            height: number;
+            /**
+             * @description 統合ステージ上で話者枠の PiP を重ねる隅
+             * @default bottom-left
+             * @example bottom-left
+             * @enum {string}
+             */
+            position: "bottom-left" | "bottom-right" | "top-right" | "top-left";
         };
         MaterialDetail: components["schemas"]["MaterialBase"] & {
             /**

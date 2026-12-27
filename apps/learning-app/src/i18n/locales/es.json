@@ -408,5 +408,15 @@
   "recording_simulated_timeline": "Desplazar línea de tiempo (segundos)",
   "recording_not_found_title": "Grabación no encontrada",
   "recording_not_found_description": "Aún no hay ninguna grabación disponible para esta clase.",
-  "recording_duration_minutes": "{minutes} min"
+  "recording_duration_minutes": "{minutes} min",
+  "recording_stage_label": "Vídeo de la clase",
+  "recording_play": "Reproducir",
+  "recording_pause": "Pausar",
+  "recording_mute": "Silenciar",
+  "recording_unmute": "Activar sonido",
+  "recording_volume": "Volumen",
+  "recording_seek": "Buscar posición",
+  "recording_fullscreen": "Pantalla completa",
+  "recording_exit_fullscreen": "Salir de pantalla completa",
+  "recording_compare_slides": "Comparar diapositivas"
 }

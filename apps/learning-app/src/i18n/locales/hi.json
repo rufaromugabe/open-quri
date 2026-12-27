@@ -408,5 +408,15 @@
   "recording_simulated_timeline": "टाइमलाइन स्क्रब करें (सेकंड)",
   "recording_not_found_title": "रिकॉर्डिंग नहीं मिली",
   "recording_not_found_description": "इस लेक्चर के लिए अभी कोई रिकॉर्डिंग उपलब्ध नहीं है।",
-  "recording_duration_minutes": "{minutes} मिनट"
+  "recording_duration_minutes": "{minutes} मिनट",
+  "recording_stage_label": "व्याख्यान वीडियो",
+  "recording_play": "चलाएँ",
+  "recording_pause": "रोकें",
+  "recording_mute": "म्यूट करें",
+  "recording_unmute": "अनम्यूट करें",
+  "recording_volume": "वॉल्यूम",
+  "recording_seek": "चलाने की स्थिति",
+  "recording_fullscreen": "फ़ुल स्क्रीन",
+  "recording_exit_fullscreen": "फ़ुल स्क्रीन से बाहर निकलें",
+  "recording_compare_slides": "स्लाइड की तुलना करें"
 }

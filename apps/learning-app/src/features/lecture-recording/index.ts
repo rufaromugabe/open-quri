@@ -29,6 +29,7 @@ export type {
   RecordingSlides,
   RecordingTranscriptLine,
   RecordingSlideSegment,
+  RecordingSpeakerBox,
   CaptionMode,
   SlideViewMode,
 } from './types'

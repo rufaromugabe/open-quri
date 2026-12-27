@@ -112,6 +112,59 @@ class RecordingSlides(BaseModel):
     ]
 
 
+class Position(StrEnum):
+    bottom_left = "bottom-left"
+    bottom_right = "bottom-right"
+    top_right = "top-right"
+    top_left = "top-left"
+
+
+class RecordingSpeakerBox(BaseModel):
+    x: Annotated[
+        float,
+        Field(
+            description="元動画内での話者枠の左端（0..1 に正規化した座標）",
+            examples=[0.0016],
+            ge=0.0,
+            le=1.0,
+        ),
+    ]
+    y: Annotated[
+        float,
+        Field(
+            description="元動画内での話者枠の上端（0..1 に正規化した座標）",
+            examples=[0.7222],
+            ge=0.0,
+            le=1.0,
+        ),
+    ]
+    width: Annotated[
+        float,
+        Field(
+            description="元動画内での話者枠の幅（0..1 に正規化）",
+            examples=[0.2289],
+            ge=0.0,
+            le=1.0,
+        ),
+    ]
+    height: Annotated[
+        float,
+        Field(
+            description="元動画内での話者枠の高さ（0..1 に正規化）",
+            examples=[0.2778],
+            ge=0.0,
+            le=1.0,
+        ),
+    ]
+    position: Annotated[
+        Position | None,
+        Field(
+            description="統合ステージ上で話者枠の PiP を重ねる隅",
+            examples=["bottom-left"],
+        ),
+    ] = "bottom-left"
+
+
 class RecordingTranscriptLine(BaseModel):
     idx: Annotated[
         int, Field(description="発話行の 0 始まりインデックス", examples=[0], ge=0)
@@ -836,6 +889,12 @@ class LectureRecording(BaseModel):
         list[RecordingSlideSegment],
         Field(description="動画の再生時刻からスライドページへの対応タイムライン"),
     ]
+    speakerBox: Annotated[
+        RecordingSpeakerBox | None,
+        Field(
+            description="元動画に焼き込まれた話者カメラ枠の位置（任意）。指定時は統合ステージでスライド上に話者の PiP を重ねる"
+        ),
+    ] = None
 
 
 class MaterialBase(BaseModel):

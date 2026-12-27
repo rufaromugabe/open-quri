@@ -4,7 +4,7 @@ import type { PdfViewerHandle } from '@quri/material-viewer'
 import { Button } from '@quri/ui/button'
 import { Switch } from '@quri/ui/switch'
 import { Badge } from '@quri/ui/badge'
-import { useApi } from '@/lib/api-context'
+import { useResolvedPdfUrl } from '../lib/use-resolved-pdf-url'
 import { useTranslation } from '@/i18n/messages'
 import type { RecordingSlides, SlideViewMode } from '../types'
 import { getLocaleNativeLabel, resolveSlideDocument } from '../lib/locale'
@@ -27,26 +27,6 @@ export interface SlidePaneProps {
 }
 
 const DEMO_SLIDES_FALLBACK_URL = '/sample_landscape.pdf'
-
-function useResolvedPdfUrl(documentRef: string | null): string | null {
-  const $api = useApi()
-  const isDirectUrl =
-    documentRef !== null &&
-    (documentRef.startsWith('/') ||
-      documentRef.startsWith('http://') ||
-      documentRef.startsWith('https://'))
-
-  const { data } = $api.useQuery(
-    'get',
-    '/v1/documents/{document_id}',
-    { params: { path: { document_id: documentRef ?? '' } } },
-    { enabled: documentRef !== null && !isDirectUrl }
-  )
-
-  if (documentRef === null) return null
-  if (isDirectUrl) return documentRef
-  return data?.content_url ?? null
-}
 
 function SingleSlideDeck({
   documentRef,
@@ -73,12 +53,22 @@ function SingleSlideDeck({
   const displayUrl = usingFallback ? DEMO_SLIDES_FALLBACK_URL : pdfUrl
   const loadError = displayUrl !== null && failedUrl === displayUrl
 
+  const [loadedUrl, setLoadedUrl] = useState<string | null>(null)
+
+  // goToPage は寸法確定前だと false を返すため、着地するまで rAF で再試行する（並列表示直後に 1 ページ目へ戻る問題の修正）。
   useEffect(() => {
-    const sync = (handle: PdfViewerHandle | null, target: number | null) => {
-      if (handle && target !== null) handle.goToPage(target)
+    if (autoSyncPage === null) return
+    let frame = 0
+    let attempts = 0
+    const trySync = () => {
+      const handle = viewerRef.current
+      if (handle && handle.goToPage(autoSyncPage)) return
+      attempts += 1
+      if (attempts < 240) frame = window.requestAnimationFrame(trySync)
     }
-    sync(viewerRef.current, autoSyncPage)
-  }, [autoSyncPage, displayUrl])
+    trySync()
+    return () => window.cancelAnimationFrame(frame)
+  }, [autoSyncPage, displayUrl, loadedUrl])
 
   if (!displayUrl || loadError) {
     return (
@@ -113,7 +103,11 @@ function SingleSlideDeck({
             mode="full"
             url={displayUrl}
             totalPages={totalPages ?? undefined}
-            onLoadSuccess={(numPages) => setTotalPages(numPages)}
+            initialPage={autoSyncPage ?? page}
+            onLoadSuccess={(numPages) => {
+              setTotalPages(numPages)
+              setLoadedUrl(displayUrl)
+            }}
             onPageChange={onPageChange}
             onError={() => {
               if (

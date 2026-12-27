@@ -1792,6 +1792,8 @@ components:
       $ref: schemas/recordings.yaml#/RecordingTranscriptLine
     RecordingSlideSegment:
       $ref: schemas/recordings.yaml#/RecordingSlideSegment
+    RecordingSpeakerBox:
+      $ref: schemas/recordings.yaml#/RecordingSpeakerBox
     MaterialDetail:
       $ref: schemas/materials.yaml#/MaterialDetail
     MaterialListItem:

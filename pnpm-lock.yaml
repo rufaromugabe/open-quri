@@ -124,6 +124,9 @@ importers:
       openapi-react-query:
         specifier: ^0.5.4
         version: 0.5.4(@tanstack/react-query@5.101.0(react@19.2.7))(openapi-fetch@0.17.0)
+      pdfjs-dist:
+        specifier: 5.7.284
+        version: 5.7.284
       react:
         specifier: ^19.2.0
         version: 19.2.7
@@ -8229,9 +8232,9 @@ snapshots:
       obug: 2.1.2
       std-env: 4.1.0
       tinyrainbow: 3.1.0
-      vitest: 4.1.12(@types/node@24.19.2)(@vitest/browser-playwright@4.1.12)(@vitest/coverage-v8@4.1.12)(jsdom@28.1.0(@noble/hashes@1.8.0))(msw@2.14.6(@types/node@24.19.2)(typescript@5.9.3))(vite@7.3.8(@types/node@24.19.2)(jiti@2.7.0)(lightningcss@1.32.0))
+      vitest: 4.1.12(@types/node@24.13.1)(@vitest/browser-playwright@4.1.12)(@vitest/coverage-v8@4.1.12)(jsdom@27.4.0(@noble/hashes@1.8.0))(msw@2.14.6(@types/node@24.13.1)(typescript@5.9.3))(vite@7.3.8(@types/node@24.13.1)(jiti@2.7.0)(lightningcss@1.32.0))
     optionalDependencies:
-      '@vitest/browser': 4.1.12(msw@2.14.6(@types/node@24.19.2)(typescript@5.9.3))(vite@7.3.8(@types/node@24.19.2)(jiti@2.7.0)(lightningcss@1.32.0))(vitest@4.1.12)
+      '@vitest/browser': 4.1.12(msw@2.14.6(@types/node@24.13.1)(typescript@5.9.3))(vite@7.3.8(@types/node@24.13.1)(jiti@2.7.0)(lightningcss@1.32.0))(vitest@4.1.12)
 
   '@vitest/expect@3.2.4':
     dependencies:

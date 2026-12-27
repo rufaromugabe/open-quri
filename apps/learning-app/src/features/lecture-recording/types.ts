@@ -8,3 +8,4 @@ export type RecordingSlideSegment = components['schemas']['RecordingSlideSegment
 
 export type CaptionMode = 'off' | 'selected' | 'source'
 export type SlideViewMode = 'single' | 'side-by-side'
+export type RecordingSpeakerBox = components['schemas']['RecordingSpeakerBox']

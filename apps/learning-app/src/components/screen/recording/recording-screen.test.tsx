@@ -26,7 +26,7 @@ describe('RecordingScreen', () => {
     useLocaleStore.setState({ locale: 'en' })
   })
 
-  it('lists all 6 locales in playback switcher and supports switching & side-by-side slides', () => {
+  it('lists all 6 locales in playback switcher and supports switching & opening slide comparison', () => {
     const demo = buildDemoRecording('ai-basics', 'lecture-01')
     const onSelectLocale = vi.fn()
     const onSlideViewModeChange = vi.fn()
@@ -61,7 +61,7 @@ describe('RecordingScreen', () => {
     fireEvent.change(langSelect, { target: { value: 'hi' } })
     expect(onSelectLocale).toHaveBeenCalledWith('hi')
 
-    fireEvent.click(screen.getByRole('button', { name: /Side by side/i }))
+    fireEvent.click(screen.getByRole('button', { name: /Compare slides/i }))
     expect(onSlideViewModeChange).toHaveBeenCalledWith('side-by-side')
 
     fireEvent.keyDown(window, { key: 'Escape' })
