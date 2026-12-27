@@ -1,4 +1,4 @@
-"""Discover a lecture's Zoom recording link and slide PDFs from the OpenQuri student API.
+"""Discover a lecture's video link (Zoom, YouTube, Vimeo, direct file) and slide PDFs from the OpenQuri student API.
 
 Speaks the same contract on demo-api and live Quri:
 
@@ -63,6 +63,9 @@ class QuriLectureSources:
     source_locale: str
     zoom_url: str | None = None
     zoom_material_id: str | None = None
+    video_url: str | None = None
+    video_material_id: str | None = None
+    video_provider: str | None = None
     slide_material_id: str | None = None
     slide_documents: dict[str, SlideDocument] = field(default_factory=dict)
 
@@ -201,6 +204,12 @@ def _extra_documents(detail: dict[str, Any]) -> list[dict[str, Any]]:
     return [d for d in docs if isinstance(d, dict)] if isinstance(docs, list) else []
 
 
+def classify_video_url(url: object, *, allow_generic: bool = True) -> str | None:
+    from .video_source import classify_video_url as _classify
+
+    return _classify(url, allow_generic=allow_generic)
+
+
 def discover_lecture_sources(
     client: QuriClient,
     course_slug: str,
@@ -208,14 +217,17 @@ def discover_lecture_sources(
     *,
     source_locale: str = "ja",
     locales: list[str] | None = None,
+    require_video: bool = True,
 ) -> QuriLectureSources:
-    """Find the Zoom recording link and slide documents for one lecture."""
+    """Find the video link (Zoom preferred, else YouTube/Vimeo/direct file) and slide documents."""
     listing = client.get_json(f"/v1/courses/{course_slug}/lectures/{lecture_slug}/materials")
     if not isinstance(listing, list):
         raise QuriSourceError("Unexpected lecture materials response (expected a JSON array).")
 
     result = QuriLectureSources(course_slug, lecture_slug, source_locale)
     pdf_candidates: list[tuple[int, int, dict[str, Any], dict[str, Any]]] = []
+    # (priority, order, url, material_id, provider); Zoom wins over other video links.
+    video_candidates: list[tuple[int, int, str, str, str]] = []
 
     for order, item in enumerate(listing):
         if not isinstance(item, dict) or not item.get("id"):
@@ -224,11 +236,13 @@ def discover_lecture_sources(
         detail = client.get_json_optional(f"/v1/materials/{material_id}") or {}
         merged = {**item, **{k: v for k, v in detail.items() if v is not None}}
 
-        if result.zoom_url is None and merged.get("document_type") == "link":
-            zoom = next((u for u in _link_candidates(merged) if is_zoom_recording_url(u)), None)
-            if zoom:
-                result.zoom_url = zoom
-                result.zoom_material_id = material_id
+        if merged.get("document_type") == "link":
+            for candidate in _link_candidates(merged):
+                provider = classify_video_url(candidate, allow_generic=False)
+                if provider is not None:
+                    priority = 0 if provider == "zoom" else 1
+                    video_candidates.append((priority, order, candidate, material_id, provider))
+                    break
             continue
 
         if merged.get("document_type") == "file" and merged.get("file_type") == "pdf":
@@ -236,16 +250,27 @@ def discover_lecture_sources(
             score = 1 if SLIDE_TITLE_RE.search(title) else 0
             pdf_candidates.append((score, -order, item, detail or item))
 
+    if video_candidates:
+        _, _, url, material_id, provider = min(video_candidates, key=lambda c: (c[0], c[1]))
+        result.video_url = url
+        result.video_material_id = material_id
+        result.video_provider = provider
+        if provider == "zoom":
+            result.zoom_url = url
+            result.zoom_material_id = material_id
+
     if pdf_candidates:
         pdf_candidates.sort(key=lambda c: (c[0], c[1]), reverse=True)
         _, _, item, detail = pdf_candidates[0]
         result.slide_material_id = str(item["id"])
         _collect_slide_documents(client, result, item, detail, locales or [])
 
-    if result.zoom_url is None:
+    if require_video and result.video_url is None:
         raise QuriSourceError(
-            f"No Zoom recording link found in materials of {course_slug}/{lecture_slug}. "
-            "Expected a link material pointing to a Zoom cloud recording (zoom.us/rec/share/...)."
+            f"No Zoom recording link or other video link found in materials of "
+            f"{course_slug}/{lecture_slug}. Expected a link material pointing to a Zoom cloud "
+            "recording (zoom.us/rec/share/...), YouTube, Vimeo, or a direct video file "
+            "(.mp4/.m4v/.mov/.webm/.mkv)."
         )
     return result
 

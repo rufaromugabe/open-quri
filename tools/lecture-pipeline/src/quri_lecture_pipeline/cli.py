@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import sys
 from pathlib import Path
 
@@ -16,11 +17,83 @@ from .quri_source import (
     discover_lecture_sources,
     fetch_zoom_recording,
     find_fixture_vtt,
-    redact_zoom_url,
 )
 from .slides import SlideSegment, load_slide_timeline
 from .translate import TranslationConfig, translate_cues
+from .video_source import (
+    classify_video_url,
+    download_file_url,
+    download_video_url,
+    is_http_url,
+    redact_video_url,
+)
 from .vtt import TimedCue, parse_vtt, split_long_cues
+
+
+def _video_flags(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--video",
+        default=None,
+        help=(
+            "Lecture video: a local file, or an http(s) URL (YouTube, Vimeo, Zoom, direct "
+            ".mp4/.webm/.mov, or any yt-dlp-supported site)"
+        ),
+    )
+    parser.add_argument(
+        "--video-url",
+        default=None,
+        help="Lecture video URL (same as passing the URL to --video)",
+    )
+    parser.add_argument(
+        "--slides-pdf",
+        default=None,
+        help="Slide PDF: a local file or an http(s) URL; copied into the bundle",
+    )
+
+
+def resolve_video_input(video: str | None, video_url: str | None) -> str | None:
+    """Combine --video and --video-url; they must agree when both are given."""
+    if video and video_url and video != video_url:
+        raise QuriSourceError("Pass the video either with --video or with --video-url, not both.")
+    return video_url or video
+
+
+def _place_video(
+    video: str, out: Path, source_locale: str, password: str | None
+) -> tuple[Path, str | None]:
+    """Download a video URL or copy a local video into the bundle. Returns (path, provider)."""
+    stem = f"original-{source_locale}"
+    if is_http_url(video):
+        provider = classify_video_url(video)
+        saved = download_video_url(video, out, password=password, stem=stem)
+        print(f"Downloaded {provider} video -> {saved}")
+        return saved, provider
+    src = Path(video)
+    if not src.is_file():
+        raise QuriSourceError(f"Video file not found: {video}")
+    out.mkdir(parents=True, exist_ok=True)
+    target = out / f"{stem}{src.suffix.lower() or '.mp4'}"
+    if src.resolve() != target.resolve():
+        shutil.copyfile(src, target)
+    print(f"Copied local video -> {target}")
+    return target, "local"
+
+
+def _place_slides_pdf(slides_pdf: str, out: Path, source_locale: str) -> Path:
+    target = out / f"slides-{source_locale}.pdf"
+    out.mkdir(parents=True, exist_ok=True)
+    if is_http_url(slides_pdf):
+        download_file_url(slides_pdf, target)
+    else:
+        src = Path(slides_pdf)
+        if not src.is_file():
+            raise QuriSourceError(f"Slides PDF not found: {slides_pdf}")
+        if src.resolve() != target.resolve():
+            shutil.copyfile(src, target)
+    if not target.read_bytes().startswith(b"%PDF"):
+        print(f"Warning: {target} does not look like a PDF.", file=sys.stderr)
+    print(f"Saved slides PDF -> {target}")
+    return target
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -37,6 +110,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Comma-separated target locales (e.g. en,es,fr,ar,hi)",
     )
     parser.add_argument("--slides-json", type=Path, default=None, help="Optional slides.json path")
+    _video_flags(parser)
+    parser.add_argument(
+        "--video-password",
+        default=None,
+        help="Password for a protected video URL (Zoom passcode etc.; default: ZOOM_PASSCODE)",
+    )
     parser.add_argument(
         "--provider-mode",
         default="mock",
@@ -56,7 +135,7 @@ def build_ingest_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="quri-lecture-pipeline ingest-quri",
         description=(
-            "Auto-discover a lecture's Zoom recording link and slide PDFs from the OpenQuri "
+            "Auto-discover a lecture's video link (Zoom, YouTube, Vimeo, direct file) and slide PDFs from the OpenQuri "
             "student API (demo-api or live Quri), then build recording.json."
         ),
     )
@@ -79,6 +158,7 @@ def build_ingest_parser() -> argparse.ArgumentParser:
         "--vtt", type=Path, default=None, help="Use this transcript instead of Zoom's"
     )
     parser.add_argument("--slides-json", type=Path, default=None, help="Optional slides.json path")
+    _video_flags(parser)
     parser.add_argument(
         "--fixture-dir",
         type=Path,
@@ -95,7 +175,12 @@ def build_ingest_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--discover-only",
         action="store_true",
-        help="Only print the discovered sources (Zoom link redacted) and exit",
+        help="Only print the discovered sources as JSON (video link passcode redacted) and exit",
+    )
+    parser.add_argument(
+        "--download-video",
+        action="store_true",
+        help="Also download the discovered/given video into the bundle in mock mode",
     )
     return parser
 
@@ -138,8 +223,27 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     timeline = load_slide_timeline(args.slides_json) if args.slides_json else []
     targets = [code.strip() for code in args.target_lang.split(",") if code.strip()]
+    try:
+        video = resolve_video_input(args.video, args.video_url)
+        if video:
+            _place_video(
+                video,
+                args.out,
+                args.source_lang,
+                args.video_password or os.environ.get("ZOOM_PASSCODE") or None,
+            )
+        if args.slides_pdf:
+            _place_slides_pdf(args.slides_pdf, args.out, args.source_lang)
+    except QuriSourceError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    raw_vtt = args.vtt.read_text(encoding="utf-8")
+    if not timeline and (video or args.slides_pdf):
+        # No slide timeline given: keep every line on page 1 (contract requires slidePage >= 1).
+        end = max((c.end for c in parse_vtt(raw_vtt)), default=0.0)
+        timeline = [SlideSegment(start=0.0, end=end, page=1)]
     bundle = _build_bundle(
-        raw_vtt=args.vtt.read_text(encoding="utf-8"),
+        raw_vtt=raw_vtt,
         source_locale=args.source_lang,
         targets=targets,
         provider_mode=args.provider_mode,
@@ -172,28 +276,53 @@ def ingest_quri(argv: list[str], *, http_client=None, zoom_client=None) -> int:
                 args.lecture,
                 source_locale=args.source_locale,
                 locales=targets,
+                require_video=not (args.video or args.video_url),
             )
             slide_docs = sources.recording_slide_documents()
+            override = resolve_video_input(args.video, args.video_url)
+            if override:
+                provider = classify_video_url(override) if is_http_url(override) else "local"
+                sources.video_url = override
+                sources.video_provider = provider
+                sources.video_material_id = None
+                sources.zoom_url = override if provider == "zoom" else None
+                sources.zoom_material_id = None
+            discovered = {
+                "course": args.course,
+                "lecture": args.lecture,
+                "video_url": redact_video_url(sources.video_url or "") or None,
+                "video_provider": sources.video_provider,
+                "source_type": sources.video_provider,
+                "videoMaterialId": sources.video_material_id,
+                "zoomMaterialId": sources.zoom_material_id,
+                "slideMaterialId": sources.slide_material_id,
+                "slideDocuments": slide_docs,
+            }
+            if args.discover_only:
+                print(json.dumps(discovered, ensure_ascii=False, indent=2))
+                return 0
             print(
-                f"Discovered Zoom link {redact_zoom_url(sources.zoom_url or '')}; "
+                f"Discovered {sources.video_provider} video link "
+                f"{redact_video_url(sources.video_url or '')}; "
                 f"slide material {sources.slide_material_id or 'none'}; "
                 f"slide documents {slide_docs or '{}'}"
             )
-            if args.discover_only:
-                return 0
 
             args.out.mkdir(parents=True, exist_ok=True)
-            primary = sources.primary_slides
-            if primary and primary.content_url:
-                try:
-                    pdf = quri.download(primary.content_url)
-                    pdf_path = args.out / f"slides-{primary.locale}.pdf"
-                    pdf_path.write_bytes(pdf)
-                    print(f"Downloaded primary-source slides ({primary.locale}) -> {pdf_path}")
-                except QuriSourceError as exc:
-                    print(f"Warning: {exc}", file=sys.stderr)
-            elif sources.slide_material_id is None:
-                print("Warning: no slide PDF found in lecture materials.", file=sys.stderr)
+            if args.slides_pdf:
+                _place_slides_pdf(args.slides_pdf, args.out, args.source_locale)
+            else:
+                primary = sources.primary_slides
+                if primary and primary.content_url:
+                    try:
+                        pdf = quri.download(primary.content_url)
+                        pdf_path = args.out / f"slides-{primary.locale}.pdf"
+                        pdf_path.write_bytes(pdf)
+                        print(f"Downloaded primary-source slides ({primary.locale}) -> {pdf_path}")
+                    except QuriSourceError as exc:
+                        print(f"Warning: {exc}", file=sys.stderr)
+                elif sources.slide_material_id is None:
+                    print("Warning: no slide PDF found in lecture materials.", file=sys.stderr)
     except QuriSourceError as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
@@ -205,7 +334,7 @@ def ingest_quri(argv: list[str], *, http_client=None, zoom_client=None) -> int:
         if vtt_path is None:
             print("Mock mode: using a synthetic transcript (Zoom is not contacted).")
     else:
-        if vtt_path is None:
+        if vtt_path is None and sources.video_provider == "zoom":
             try:
                 zoom = fetch_zoom_recording(
                     sources.zoom_url or "",
@@ -224,7 +353,36 @@ def ingest_quri(argv: list[str], *, http_client=None, zoom_client=None) -> int:
                     file=sys.stderr,
                 )
                 return 1
+        elif vtt_path is None:
+            try:
+                _place_video(
+                    sources.video_url or "",
+                    args.out,
+                    args.source_locale,
+                    args.zoom_passcode or os.environ.get("ZOOM_PASSCODE") or None,
+                )
+            except QuriSourceError as exc:
+                print(f"Error: {exc}", file=sys.stderr)
+                return 1
+            print(
+                f"Error: {sources.video_provider} videos have no Zoom transcript. "
+                "Run ASR on the downloaded video or pass --vtt.",
+                file=sys.stderr,
+            )
+            return 1
         raw_vtt = vtt_path.read_text(encoding="utf-8")
+
+    if provider_mode == "mock" and args.download_video and sources.video_url:
+        try:
+            _place_video(
+                sources.video_url,
+                args.out,
+                args.source_locale,
+                args.zoom_passcode or os.environ.get("ZOOM_PASSCODE") or None,
+            )
+        except QuriSourceError as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
 
     slides_json = args.slides_json
     if slides_json is None and args.fixture_dir and (args.fixture_dir / "slides.json").is_file():
@@ -253,6 +411,9 @@ def ingest_quri(argv: list[str], *, http_client=None, zoom_client=None) -> int:
                 "course": args.course,
                 "lecture": args.lecture,
                 "zoomMaterialId": sources.zoom_material_id,
+                "videoMaterialId": sources.video_material_id,
+                "video_provider": sources.video_provider,
+                "source_type": sources.video_provider,
                 "slideMaterialId": sources.slide_material_id,
                 "slideDocuments": slide_docs,
             },

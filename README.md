@@ -81,11 +81,11 @@ uv run quri-lecture-pipeline \
   --out ../../apps/demo-api/data/recordings/ml-basics/nn
 ```
 
-#### Auto-discover the Zoom link and slides from Quri (one command)
+#### Auto-discover the video link (Zoom, YouTube, Vimeo, direct file) and slides from Quri (one command)
 
 `ingest-quri` reads the lecture's materials through the standard OpenQuri student API, the same endpoints on local `demo-api` and live Quri:
 
-- `GET /v1/courses/{course_slug}/lectures/{lecture_slug}/materials` lists the lecture materials. A `link` material whose `external_url` is a Zoom cloud recording (`zoom.us/rec/share/...`) becomes the recording source.
+- `GET /v1/courses/{course_slug}/lectures/{lecture_slug}/materials` lists the lecture materials. A `link` material whose `external_url` is a Zoom cloud recording (`zoom.us/rec/share/...`), a YouTube or Vimeo link, or a direct video file (`.mp4`, `.webm`, `.mov`, ...) becomes the recording source. Zoom is preferred when several video links exist.
 - `GET /v1/materials/{material_id}` gives the slide PDF (`file_type: pdf`) and its `content_url`. The primary-source (`--source-locale`, default `ja`) PDF is downloaded into the bundle for slide alignment.
 - `GET /v1/documents/{document_id}` resolves individual language versions, so `recording.slides.documents` links each locale to Quri's own slide document. If only the primary-source slides exist, just that locale is linked.
 
@@ -109,7 +109,14 @@ uv run quri-lecture-pipeline ingest-quri \
   --provider-mode gemini --out ./bundle
 ```
 
-Add `--discover-only` to print what was found without building a bundle (the Zoom link is shown with its passcode redacted). If the lecture has no Zoom link, the command stops with a clear error. The existing local-file mode (`--vtt ...`) is unchanged.
+Add `--discover-only` to print what was found as JSON without building a bundle (the video link is shown with its passcode redacted, plus `video_provider` and `source_type`). If the lecture has no video link, the command stops with a clear error. The existing local-file mode (`--vtt ...`) is unchanged.
+
+You can also pass a video URL directly, without Quri, for example a public YouTube lecture plus its slides PDF (see [`tools/lecture-pipeline/README.md`](tools/lecture-pipeline/README.md)):
+
+```bash
+cd tools/lecture-pipeline
+uv run quri-lecture-pipeline --vtt lecture.vtt --video "https://www.youtube.com/watch?v=<id>" --slides-pdf slides.pdf --out ./bundle
+```
 
 ### 3. Main Changes from Upstream `open-quri`
 
