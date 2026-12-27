@@ -81,11 +81,45 @@ function rectStyle(rect: NormalizedRect, content: ContentRect): CSSProperties {
   }
 }
 
+/** モバイルの全画面を横向きにする。非対応ブラウザ（デスクトップ / iOS）では何もしない。 */
+function lockLandscape() {
+  try {
+    const orientation = screen.orientation as
+      | (ScreenOrientation & { lock?: (o: string) => Promise<void> })
+      | undefined
+    void orientation?.lock?.('landscape')?.catch(() => undefined)
+  } catch {
+    // 向きの固定に対応していない環境
+  }
+}
+
+function unlockOrientation() {
+  try {
+    ;(screen.orientation as (ScreenOrientation & { unlock?: () => void }) | undefined)?.unlock?.()
+  } catch {
+    // 向きの固定に対応していない環境
+  }
+}
+
+/** 端末の画素密度（上限 4）。 */
+function canvasDpr() {
+  return Math.min(window.devicePixelRatio || 1, 4)
+}
+
 /** 表示キャンバス全体へ、キャッシュ済みスライドを 1 回の drawImage で描く（キャンバス自体をスライド矩形に配置する）。 */
-function paintSlide(display: HTMLCanvasElement, source: HTMLCanvasElement) {
-  const dpr = Math.min(window.devicePixelRatio || 1, 2)
-  const w = Math.max(1, Math.round((display.clientWidth || source.width) * dpr))
-  const h = Math.max(1, Math.round((display.clientHeight || source.height) * dpr))
+function paintSlide(
+  display: HTMLCanvasElement,
+  source: HTMLCanvasElement,
+  fallbackWidth: number,
+  fallbackHeight: number
+) {
+  // レイアウト前の clientWidth 0 では既定の 300x150 に落とさず、ステージ寸法から求めた大きさで描く
+  const cssW = display.clientWidth || fallbackWidth
+  const cssH = display.clientHeight || fallbackHeight
+  if (cssW <= 0 || cssH <= 0) return false
+  const dpr = canvasDpr()
+  const w = Math.max(1, Math.round(cssW * dpr))
+  const h = Math.max(1, Math.round(cssH * dpr))
   if (display.width !== w || display.height !== h) {
     display.width = w
     display.height = h
@@ -95,6 +129,7 @@ function paintSlide(display: HTMLCanvasElement, source: HTMLCanvasElement) {
   ctx.imageSmoothingEnabled = true
   ctx.imageSmoothingQuality = 'high'
   ctx.drawImage(source, 0, 0, w, h)
+  return true
 }
 
 export function RecordingPlayer({
@@ -162,7 +197,7 @@ export function RecordingPlayer({
   // スライド描画の目標幅（デバイスピクセル、上限あり）
   const renderWidth = Math.min(
     MAX_RENDER_WIDTH,
-    Math.max(640, Math.round(stageSize.width * Math.min(window.devicePixelRatio || 1, 2)))
+    Math.max(1920, Math.round(stageSize.width * Math.min(window.devicePixelRatio || 1, 3)))
   )
 
   const slideWanted = pdfUsable && activeSlidePage !== null
@@ -284,7 +319,13 @@ export function RecordingPlayer({
       ) {
         return
       }
-      paintSlide(display, cached)
+      const paintedOk = paintSlide(
+        display,
+        cached,
+        contentRectRef.current.width * slideRegion.width,
+        contentRectRef.current.height * slideRegion.height
+      )
+      if (!paintedOk) return
       display.dataset.size = sizeKey
       paintedRef.current = { url: pdfUrl, page: activeSlidePage, width: renderWidth }
       setPaintedSlide(true)
@@ -343,9 +384,10 @@ export function RecordingPlayer({
       if (video.readyState < 2 || !video.videoWidth || !video.videoHeight) return
       const ctx = canvas.getContext('2d')
       if (!ctx) return
-      const dpr = Math.min(window.devicePixelRatio || 1, 2)
-      const cssW = canvas.clientWidth || 1
-      const cssH = canvas.clientHeight || 1
+      const dpr = canvasDpr()
+      const cssW = canvas.clientWidth || contentRectRef.current.width * speakerBox.width
+      const cssH = canvas.clientHeight || contentRectRef.current.height * speakerBox.height
+      if (cssW <= 0 || cssH <= 0) return
       const w = Math.max(1, Math.round(cssW * dpr))
       const h = Math.max(1, Math.round(cssH * dpr))
       if (canvas.width !== w || canvas.height !== h) {
@@ -354,6 +396,8 @@ export function RecordingPlayer({
       }
       const vw = video.videoWidth
       const vh = video.videoHeight
+      ctx.imageSmoothingEnabled = true
+      ctx.imageSmoothingQuality = 'high'
       try {
         ctx.drawImage(
           video,
@@ -468,12 +512,19 @@ export function RecordingPlayer({
     if (document.fullscreenElement) {
       void document.exitFullscreen?.().catch(() => undefined)
     } else {
-      void stage.requestFullscreen?.().catch(() => undefined)
+      void Promise.resolve(stage.requestFullscreen?.())
+        .then(() => lockLandscape())
+        .catch(() => undefined)
     }
   }, [])
 
   useEffect(() => {
-    const onFs = () => setIsFullscreen(document.fullscreenElement === stageRef.current)
+    const onFs = () => {
+      const active = document.fullscreenElement === stageRef.current
+      setIsFullscreen(active)
+      if (active) lockLandscape()
+      else if (!document.fullscreenElement) unlockOrientation()
+    }
     document.addEventListener('fullscreenchange', onFs)
     return () => document.removeEventListener('fullscreenchange', onFs)
   }, [])
@@ -560,6 +611,8 @@ export function RecordingPlayer({
     return { left: 0, top: (sh - height) / 2, width: sw, height }
   })()
   const slideStyle = rectStyle(slideRegion, contentRect)
+  const contentRectRef = useRef(contentRect)
+  contentRectRef.current = contentRect
   const speakerStyle = speakerBox ? rectStyle(speakerBox, contentRect) : undefined
   const captionBottom = showControls ? '64px' : '16px'
 
@@ -704,7 +757,7 @@ export function RecordingPlayer({
           }
         }}
         onClick={(e) => e.stopPropagation()}
-        className={`absolute inset-x-0 bottom-0 z-50 bg-gradient-to-t from-black/85 via-black/55 to-transparent px-3 pb-2 pt-10 text-white transition-opacity duration-200 ${
+        className={`absolute inset-x-0 bottom-0 z-50 bg-gradient-to-t from-black/85 via-black/55 to-transparent px-2 pb-2 pt-10 text-white transition-opacity sm:px-3 duration-200 ${
           showControls ? 'opacity-100' : 'pointer-events-none opacity-0'
         }`}
       >
@@ -770,8 +823,8 @@ export function RecordingPlayer({
           )}
         </div>
 
-        <div className="mt-1 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1">
+        <div className="mt-1 flex min-w-0 items-center justify-between gap-1 sm:gap-2">
+          <div className="flex min-w-0 items-center gap-0.5 sm:gap-1">
             <button
               type="button"
               onClick={togglePlay}
@@ -818,14 +871,14 @@ export function RecordingPlayer({
             </span>
           </div>
 
-          <div className="flex items-center gap-1">
+          <div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
             <label className="relative inline-flex items-center">
               <span className="sr-only">{t('recording_language_label')}</span>
               <select
                 aria-label={t('recording_language_label')}
                 value={selectedLocale}
                 onChange={(e) => handleSelectLocale(e.target.value)}
-                className="h-8 cursor-pointer appearance-none rounded-full bg-white/15 px-3 text-xs font-medium text-white hover:bg-white/25 focus:outline-none [&>option]:text-black"
+                className="h-8 max-w-24 cursor-pointer appearance-none truncate rounded-full bg-white/15 px-2 text-xs font-medium text-white hover:bg-white/25 focus:outline-none sm:max-w-none sm:px-3 [&>option]:text-black"
               >
                 {recording.availableLocales.map((code) => (
                   <option key={code} value={code}>
@@ -835,7 +888,7 @@ export function RecordingPlayer({
               </select>
             </label>
 
-            <label className="relative inline-flex items-center">
+            <label className="relative hidden items-center sm:inline-flex">
               <Gauge className="pointer-events-none absolute start-2 size-3.5 text-white/80" />
               <span className="sr-only">{t('recording_speed_label')}</span>
               <select
@@ -870,7 +923,7 @@ export function RecordingPlayer({
                 type="button"
                 onClick={onToggleCompare}
                 aria-pressed={compareOpen}
-                className={`inline-flex h-8 items-center gap-1 rounded-full px-2.5 text-xs font-medium transition-colors ${
+                className={`hidden h-8 items-center gap-1 rounded-full px-2.5 text-xs font-medium transition-colors sm:inline-flex ${
                   compareOpen ? 'bg-white text-black' : 'bg-white/15 text-white hover:bg-white/25'
                 }`}
               >
@@ -883,7 +936,8 @@ export function RecordingPlayer({
               type="button"
               onClick={toggleFullscreen}
               aria-label={isFullscreen ? t('recording_exit_fullscreen') : t('recording_fullscreen')}
-              className={ctrlBtn}
+              data-testid="stage-fullscreen"
+              className={`${ctrlBtn} shrink-0`}
             >
               {isFullscreen ? <Minimize className="size-5" /> : <Maximize className="size-5" />}
             </button>

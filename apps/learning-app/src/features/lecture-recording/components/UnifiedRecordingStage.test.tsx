@@ -352,4 +352,108 @@ describe('Unified recording stage', () => {
     expect(viewers).toHaveLength(2)
     for (const v of viewers) expect(v).toHaveAttribute('data-initial-page', '3')
   })
+
+  it('locks landscape on fullscreen and unlocks when fullscreen ends', async () => {
+    const lock = vi.fn().mockResolvedValue(undefined)
+    const unlock = vi.fn()
+    Object.defineProperty(window.screen, 'orientation', {
+      value: { lock, unlock },
+      configurable: true,
+    })
+    renderScreen()
+    const stage = screen.getByTestId('unified-recording-stage')
+    Object.defineProperty(stage, 'requestFullscreen', {
+      value: vi.fn().mockResolvedValue(undefined),
+      configurable: true,
+    })
+    Object.defineProperty(document, 'fullscreenElement', { value: null, configurable: true })
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('stage-fullscreen'))
+    })
+    Object.defineProperty(document, 'fullscreenElement', { value: stage, configurable: true })
+    act(() => {
+      document.dispatchEvent(new Event('fullscreenchange'))
+    })
+    expect(lock).toHaveBeenCalledWith('landscape')
+
+    Object.defineProperty(document, 'fullscreenElement', { value: null, configurable: true })
+    act(() => {
+      document.dispatchEvent(new Event('fullscreenchange'))
+    })
+    expect(unlock).toHaveBeenCalled()
+  })
+
+  it('does not throw when orientation lock is unsupported', async () => {
+    Object.defineProperty(window.screen, 'orientation', { value: undefined, configurable: true })
+    renderScreen()
+    const stage = screen.getByTestId('unified-recording-stage')
+    Object.defineProperty(stage, 'requestFullscreen', {
+      value: vi.fn().mockResolvedValue(undefined),
+      configurable: true,
+    })
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('stage-fullscreen'))
+    })
+    Object.defineProperty(document, 'fullscreenElement', { value: null, configurable: true })
+    expect(() =>
+      act(() => {
+        document.dispatchEvent(new Event('fullscreenchange'))
+      })
+    ).not.toThrow()
+  })
+
+  it('paints the slide canvas at the device pixel ratio up to 4x with high-quality smoothing', () => {
+    Object.defineProperty(window, 'devicePixelRatio', { value: 3, configurable: true })
+    const drawImage = vi.fn()
+    const ctx = {
+      fillRect: vi.fn(),
+      drawImage,
+      fillStyle: '',
+      imageSmoothingEnabled: false,
+      imageSmoothingQuality: 'low',
+    }
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
+      ctx as unknown as CanvasRenderingContext2D
+    )
+    vi.spyOn(HTMLCanvasElement.prototype, 'clientWidth', 'get').mockReturnValue(360)
+    vi.spyOn(HTMLCanvasElement.prototype, 'clientHeight', 'get').mockReturnValue(203)
+    renderScreen()
+    const canvas = screen.getByTestId('stage-slide-canvas') as HTMLCanvasElement
+    expect(canvas).toHaveAttribute('data-visible', 'true')
+    expect(canvas.width).toBe(1080)
+    expect(canvas.height).toBe(609)
+    expect(ctx.imageSmoothingEnabled).toBe(true)
+    expect(ctx.imageSmoothingQuality).toBe('high')
+    expect(drawImage).toHaveBeenCalled()
+  })
+
+  it('does not paint the slide canvas at the default 300x150 size before layout', () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'clientWidth', 'get').mockReturnValue(0)
+    vi.spyOn(HTMLCanvasElement.prototype, 'clientHeight', 'get').mockReturnValue(0)
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+      width: 0,
+      height: 0,
+      top: 0,
+      left: 0,
+      right: 0,
+      bottom: 0,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    } as DOMRect)
+    renderScreen()
+    const canvas = screen.getByTestId('stage-slide-canvas') as HTMLCanvasElement
+    expect(canvas.width).toBe(300)
+    expect(canvas).toHaveAttribute('data-visible', 'false')
+  })
+
+  it('keeps the fullscreen button in the control bar and hides compare on small screens', () => {
+    renderScreen()
+    const fs = screen.getByTestId('stage-fullscreen')
+    expect(fs.className).toContain('shrink-0')
+    expect(screen.getByTestId('stage-controls')).toContainElement(fs)
+    const compare = screen.getByRole('button', { name: /Compare slides/i })
+    expect(compare.className).toContain('hidden')
+    expect(compare.className).toContain('sm:inline-flex')
+  })
 })
