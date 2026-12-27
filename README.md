@@ -26,6 +26,27 @@ This fork adds a **locale-agnostic multilingual lecture-recording experience** i
 - **Offline multi-language dubbing & slide-sync pipeline (`tools/lecture-pipeline/`):**
   - Clean `uv` workspace package porting our production Booth lecture-dubbing pipeline: WebVTT parsing with `<= 15s` window splitting, slide-page timeline mapping, spoken-text normalization (`snake_case`/markdown cleanup for TTS), slide-grounded context translation (`PROVIDER_MODE=mock` with zero keys, or live Gemini Flash / Bedrock), Modal GPU worker config (6-GPU Cohere Transcribe 2.0 ASR with 10s scaledown, 10-GPU IndexTTS-2 voicing with 20s scaledown, `/tmp` tar staging), and validated OpenQuri `recording.json` export.
 
+#### Benchmark: Zoom baseline vs. OpenQuri pipeline
+
+![Benchmark: Zoom auto-transcription and translation vs. OpenQuri pipeline](docs/assets/benchmark-zoom-vs-pipeline.png)
+
+Anonymized aggregate across two Japanese technical lectures (120 min and 115 min). No course content is included. **Session A** and **Session B** are the two recordings. The timing baseline is the earlier export, whose segment boundaries follow Zoom's cue windows. The translation baseline is Zoom's English, stored alongside those lines (repeated overlap hints removed before counting words). The pipeline column is the current export: Cohere Transcribe 2.0 with segments capped at 15 s, plus slide-grounded translation.
+
+| Metric | Session A baseline | Session A pipeline | Session B baseline | Session B pipeline |
+| --- | ---: | ---: | ---: | ---: |
+| Segments longer than 15 s | 157 / 627 (25.0%) | 0 / 839 (0%) | 118 / 624 (18.9%) | 0 / 784 (0%) |
+| Longest segment | 59.8 s | 15.0 s | 53.7 s | 15.0 s |
+| Total segments | 627 | 839 | 624 | 784 |
+| Japanese characters captured | 48,714 | 46,731 | 31,727 | 32,190 |
+| Japanese characters per second of recording | 6.77 | 6.49 | 4.61 | 4.68 |
+| English words | 20,067 (Zoom) | 19,687 | 13,756 (Zoom) | 13,983 |
+| English lines with leftover Japanese | 0 | 0 | 0 | 0 |
+| snake_case tokens in English | 0 | 4 | 0 | 0 |
+| Clock-style tokens (h:mm) in English | 3 | 1 | 8 | 6 |
+| Empty English lines | 0 | 0 | 0 | 0 |
+
+Across both recordings, segments longer than 15 s drop from 275 / 1,251 (22.0%) to 0 / 1,623, and the longest segment drops from 59.8 s to 15.0 s. Japanese text volume stays about the same (80,441 vs. 78,921 characters). The earlier export of Session B has 5 segments with no Japanese text; the pipeline has none. English word counts are close (33,823 for Zoom vs. 33,670 for the pipeline). Neither side leaves Japanese in the English lines. The pipeline still has 4 snake_case tokens in Session A, so spoken-text cleanup is not fully done there. Most clock-style tokens are ordinary times such as the top of an hour, not only 24-hour clocks.
+
 ### 2. How to Start & Switch Display Language
 
 #### Mock mode (zero backend, zero API keys — recommended for quick evaluation)
