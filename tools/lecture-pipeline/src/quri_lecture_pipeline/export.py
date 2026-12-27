@@ -8,8 +8,10 @@ from pathlib import Path
 from py_models import (
     LectureRecording,
     RecordingMediaTrack,
+    RecordingRegion,
     RecordingSlides,
     RecordingSlideSegment,
+    RecordingSpeakerBox,
     RecordingTranscriptLine,
 )
 
@@ -27,6 +29,8 @@ def build_recording_bundle(
     slide_material_id: str | None = None,
     slide_documents: dict[str, str] | None = None,
     duration: float | None = None,
+    slide_region: dict[str, float] | None = None,
+    speaker_box: dict[str, float] | None = None,
 ) -> LectureRecording:
     """Build and validate a locale-agnostic LectureRecording contract object."""
     available_locales = [source_locale] + [code for code in translations if code != source_locale]
@@ -83,6 +87,8 @@ def build_recording_bundle(
             RecordingSlideSegment(start=seg.start, end=seg.end, page=seg.page)
             for seg in slide_timeline
         ],
+        slideRegion=RecordingRegion(**slide_region) if slide_region else None,
+        speakerBox=RecordingSpeakerBox(**speaker_box) if speaker_box else None,
     )
 
 

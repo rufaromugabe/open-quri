@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 
 from .export import build_recording_bundle, export_recording_bundle
+from .layout import detect_layout
 from .quri_source import (
     SYNTHETIC_VTT,
     QuriClient,
@@ -185,6 +186,47 @@ def build_ingest_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _detect_bundle_layout(bundle, out: Path, source_locale: str, timeline: list[SlideSegment]):
+    """Detect slideRegion/speakerBox from the bundle's source video and slide PDF, when present."""
+    video = next(
+        (
+            p
+            for p in sorted(out.glob(f"original-{source_locale}.*"))
+            if p.suffix.lower() in {".mp4", ".webm", ".mov", ".mkv", ".m4v"}
+        ),
+        None,
+    )
+    pdf = out / f"slides-{source_locale}.pdf"
+    if video is None:
+        return bundle
+    try:
+        slide_region, speaker_box = detect_layout(
+            video, pdf if pdf.is_file() else None, timeline, bundle.duration
+        )
+    except Exception as exc:  # detection is best-effort and must not break export
+        print(f"Warning: slide/speaker layout detection failed: {exc}", file=sys.stderr)
+        return bundle
+    update = {}
+    if slide_region:
+        from py_models import RecordingRegion
+
+        update["slideRegion"] = RecordingRegion(**slide_region)
+    if speaker_box:
+        from py_models import RecordingSpeakerBox
+
+        box = dict(speaker_box)
+        if "position" not in box:
+            cx = box["x"] + box["width"] / 2
+            cy = box["y"] + box["height"] / 2
+            box["position"] = ("bottom-" if cy >= 0.5 else "top-") + (
+                "left" if cx < 0.5 else "right"
+            )
+        update["speakerBox"] = RecordingSpeakerBox(**box)
+    if slide_region or speaker_box:
+        print(f"Detected layout: slideRegion={slide_region} speakerBox={speaker_box}")
+    return bundle.model_copy(update=update) if update else bundle
+
+
 def _build_bundle(
     *,
     raw_vtt: str,
@@ -250,6 +292,7 @@ def main(argv: list[str] | None = None) -> int:
         max_window_sec=args.max_window_sec,
         timeline=timeline,
     )
+    bundle = _detect_bundle_layout(bundle, args.out, args.source_lang, timeline)
     out_file = export_recording_bundle(bundle, args.out)
     print(f"Exported {len(bundle.lines)} lines across {bundle.availableLocales} -> {out_file}")
     return 0
@@ -403,6 +446,7 @@ def ingest_quri(argv: list[str], *, http_client=None, zoom_client=None) -> int:
         slide_material_id=sources.slide_material_id,
         slide_documents=slide_docs,
     )
+    bundle = _detect_bundle_layout(bundle, args.out, args.source_locale, timeline)
     out_file = export_recording_bundle(bundle, args.out)
     sources_file = args.out / "sources.json"
     sources_file.write_text(

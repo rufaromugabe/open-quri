@@ -6,6 +6,8 @@ requires-python = ">=3.13"
 dependencies = [
     "quri-contracts",
     "httpx>=0.28.1",
+    "numpy>=2.0",
+    "pillow>=10.0",
     "pydantic>=2.0.0",
 ]
 
