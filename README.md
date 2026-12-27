@@ -8,6 +8,8 @@
 
 ### 1. Problem & Design
 
+![OpenQuri multilingual lecture dubbing pipeline flowchart](docs/assets/lecture-pipeline-flow.gif)
+
 In Quri today, global participants can read translated PDF slides one language at a time, while Zoom lecture recordings open outside Quri with ungrounded machine captions. Long Japanese utterances frequently drift out of sync with slides, technical terms break across machine translation, and switching between one's own language and the original Japanese requires leaving the app.
 
 This fork adds a **locale-agnostic multilingual lecture-recording experience** inside OpenQuri's existing stack, driven directly by OpenQuri's locale master (`packages/contracts/locales/locales.json`: `ja`, `en`, `es`, `fr`, `ar` RTL, `hi`, plus any future locale):
