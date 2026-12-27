@@ -73,6 +73,45 @@ class RecordingMediaTrack(BaseModel):
     ] = None
 
 
+class RecordingRegion(BaseModel):
+    x: Annotated[
+        float,
+        Field(
+            description="元動画内での領域の左端（0..1 に正規化した座標）",
+            examples=[0.2406],
+            ge=0.0,
+            le=1.0,
+        ),
+    ]
+    y: Annotated[
+        float,
+        Field(
+            description="元動画内での領域の上端（0..1 に正規化した座標）",
+            examples=[0.0083],
+            ge=0.0,
+            le=1.0,
+        ),
+    ]
+    width: Annotated[
+        float,
+        Field(
+            description="元動画内での領域の幅（0..1 に正規化）",
+            examples=[0.7578],
+            ge=0.0,
+            le=1.0,
+        ),
+    ]
+    height: Annotated[
+        float,
+        Field(
+            description="元動画内での領域の高さ（0..1 に正規化）",
+            examples=[0.7569],
+            ge=0.0,
+            le=1.0,
+        ),
+    ]
+
+
 class RecordingSlideSegment(BaseModel):
     start: Annotated[
         float, Field(description="スライド表示開始時刻（秒）", examples=[0.0], ge=0.0)
@@ -893,6 +932,12 @@ class LectureRecording(BaseModel):
         RecordingSpeakerBox | None,
         Field(
             description="元動画に焼き込まれた話者カメラ枠の位置（任意）。指定時は統合ステージでスライド上に話者の PiP を重ねる"
+        ),
+    ] = None
+    slideRegion: Annotated[
+        RecordingRegion | None,
+        Field(
+            description="元動画内でスライドが占める矩形（任意、省略時は画面全体）。指定時は翻訳スライドをこの矩形だけに重ね、周囲の映像と話者枠は元動画のまま見せる"
         ),
     ] = None
 

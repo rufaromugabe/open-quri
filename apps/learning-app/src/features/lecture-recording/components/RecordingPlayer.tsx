@@ -12,7 +12,7 @@ import {
 import { Columns2, Gauge, Maximize, Minimize, Pause, Play, Volume2, VolumeX } from 'lucide-react'
 import { Button } from '@quri/ui/button'
 import { useTranslation } from '@/i18n/messages'
-import type { CaptionMode, LectureRecording, RecordingSpeakerBox } from '../types'
+import type { CaptionMode, LectureRecording } from '../types'
 import { getLocaleNativeLabel, resolveMediaTrack, resolveSlideDocument } from '../lib/locale'
 import { captionForTime } from '../lib/transcript-sync'
 import { clampSeekTime, formatTime, PLAYBACK_RATES } from '../lib/playback'
@@ -51,51 +51,52 @@ type VideoWithFrameCallback = HTMLVideoElement & {
   cancelVideoFrameCallback?: (handle: number) => void
 }
 
-function speakerPipPositionClass(position: RecordingSpeakerBox['position'] | undefined): string {
-  switch (position) {
-    case 'bottom-right':
-      return 'right-3'
-    case 'top-right':
-      return 'right-3 top-3'
-    case 'top-left':
-      return 'left-3 top-3'
-    case 'bottom-left':
-    default:
-      return 'left-3'
+interface NormalizedRect {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+interface ContentRect {
+  left: number
+  top: number
+  width: number
+  height: number
+}
+
+const FULL_FRAME: NormalizedRect = { x: 0, y: 0, width: 1, height: 1 }
+
+function rectsOverlap(a: NormalizedRect, b: NormalizedRect): boolean {
+  return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+}
+
+/** 正規化矩形を、ステージ内で object-contain された映像の実表示領域に合わせて CSS 配置へ変換する。 */
+function rectStyle(rect: NormalizedRect, content: ContentRect): CSSProperties {
+  return {
+    left: content.left + rect.x * content.width,
+    top: content.top + rect.y * content.height,
+    width: rect.width * content.width,
+    height: rect.height * content.height,
   }
 }
 
-function isTopPosition(position: RecordingSpeakerBox['position'] | undefined): boolean {
-  return position === 'top-left' || position === 'top-right'
-}
-
-/** 表示キャンバスへ、キャッシュ済みスライドを黒枠内に object-contain で 1 回の drawImage で描く。 */
-function paintSlide(
-  display: HTMLCanvasElement,
-  source: HTMLCanvasElement,
-  cssWidth: number,
-  cssHeight: number
-) {
+/** 表示キャンバス全体へ、キャッシュ済みスライドを 1 回の drawImage で描く（キャンバス自体をスライド矩形に配置する）。 */
+function paintSlide(display: HTMLCanvasElement, source: HTMLCanvasElement) {
   const dpr = Math.min(window.devicePixelRatio || 1, 2)
-  const w = Math.max(1, Math.round(cssWidth * dpr))
-  const h = Math.max(1, Math.round(cssHeight * dpr))
+  const w = Math.max(1, Math.round((display.clientWidth || source.width) * dpr))
+  const h = Math.max(1, Math.round((display.clientHeight || source.height) * dpr))
   if (display.width !== w || display.height !== h) {
     display.width = w
     display.height = h
   }
   const ctx = display.getContext('2d')
   if (!ctx) return
-  ctx.fillStyle = '#000000'
-  ctx.fillRect(0, 0, w, h)
-  const scale = Math.min(w / source.width, h / source.height)
-  const dw = source.width * scale
-  const dh = source.height * scale
   ctx.imageSmoothingEnabled = true
   ctx.imageSmoothingQuality = 'high'
-  ctx.drawImage(source, (w - dw) / 2, (h - dh) / 2, dw, dh)
+  ctx.drawImage(source, 0, 0, w, h)
 }
 
-/** 統合 16:9 ビデオステージ（元動画・翻訳スライド・話者 PiP・字幕・カスタムコントロールを重ねる）。 */
 export function RecordingPlayer({
   ref,
   recording,
@@ -254,6 +255,15 @@ export function RecordingPlayer({
   }, [])
 
   // ---- Layer 2: スライド描画とプリフェッチ ----
+  const slideRegion: NormalizedRect = recording.slideRegion ?? FULL_FRAME
+  const sizeKey = [
+    stageSize.width,
+    stageSize.height,
+    slideRegion.x,
+    slideRegion.y,
+    slideRegion.width,
+    slideRegion.height,
+  ].join(':')
   useEffect(() => {
     if (!pdfUrl || !pdfUsable || stageSize.width === 0) return
     const display = slideCanvasRef.current
@@ -270,12 +280,12 @@ export function RecordingPlayer({
         painted.url === pdfUrl &&
         painted.page === activeSlidePage &&
         painted.width === renderWidth &&
-        display.dataset.size === `${stageSize.width}x${stageSize.height}`
+        display.dataset.size === sizeKey
       ) {
         return
       }
-      paintSlide(display, cached, stageSize.width, stageSize.height)
-      display.dataset.size = `${stageSize.width}x${stageSize.height}`
+      paintSlide(display, cached)
+      display.dataset.size = sizeKey
       paintedRef.current = { url: pdfUrl, page: activeSlidePage, width: renderWidth }
       setPaintedSlide(true)
     }
@@ -312,11 +322,13 @@ export function RecordingPlayer({
     }
     // currentTime は先読み対象の更新にのみ使う
     // eslint-disable-next-line react-hooks/exhaustive-deps -- currentTime は先読み対象の更新にのみ使う
-  }, [pdfUrl, pdfUsable, activeSlidePage, renderWidth, stageSize.width, stageSize.height])
+  }, [pdfUrl, pdfUsable, activeSlidePage, renderWidth, stageSize.width, stageSize.height, sizeKey])
 
   // ---- Layer 3: 話者 PiP ----
   const speakerBox = recording.speakerBox ?? null
-  const pipActive = Boolean(speakerBox) && slideVisible && !mediaError && !pipFailed
+  // 話者枠がスライド矩形の外なら（スライド横に話者が並ぶ形式）元動画の話者がそのまま見えるので重ねない
+  const speakerOverlapsSlide = Boolean(speakerBox) && rectsOverlap(speakerBox!, slideRegion)
+  const pipActive = speakerOverlapsSlide && slideVisible && !mediaError && !pipFailed
 
   useEffect(() => {
     if (!pipActive || !speakerBox) return
@@ -536,25 +548,20 @@ export function RecordingPlayer({
     recording.sourceLocale
   )
 
-  const pipAspect = speakerBox
-    ? (speakerBox.width * videoAspect) / Math.max(1e-6, speakerBox.height)
-    : 1
-  const pipStyle: CSSProperties = {
-    width: '22%',
-    aspectRatio: String(pipAspect),
-  }
-  const pipBottomClass = isTopPosition(speakerBox?.position)
-    ? ''
-    : showControls
-      ? 'bottom-[76px]'
-      : 'bottom-3'
-  // 下隅の話者 PiP が出ているときは、字幕が PiP に重ならないよう PiP の上へ逃がす
-  const pipAtBottom = pipActive && !isTopPosition(speakerBox?.position)
-  const captionBottom = pipAtBottom
-    ? `calc(${showControls ? '76px' : '12px'} + ${Math.round((stageSize.width * 0.22) / pipAspect)}px + 12px)`
-    : showControls
-      ? '84px'
-      : '20px'
+  const contentRect: ContentRect = (() => {
+    const sw = stageSize.width
+    const sh = stageSize.height
+    if (sw <= 0 || sh <= 0) return { left: 0, top: 0, width: 0, height: 0 }
+    if (sw / sh > videoAspect) {
+      const width = sh * videoAspect
+      return { left: (sw - width) / 2, top: 0, width, height: sh }
+    }
+    const height = sw / videoAspect
+    return { left: 0, top: (sh - height) / 2, width: sw, height }
+  })()
+  const slideStyle = rectStyle(slideRegion, contentRect)
+  const speakerStyle = speakerBox ? rectStyle(speakerBox, contentRect) : undefined
+  const captionBottom = showControls ? '64px' : '16px'
 
   const ctrlBtn =
     'inline-flex size-9 items-center justify-center rounded-full text-white hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-white/80 transition-colors'
@@ -628,29 +635,29 @@ export function RecordingPlayer({
         data-visible={slideVisible ? 'true' : 'false'}
         data-page={activeSlidePage ?? ''}
         aria-hidden="true"
-        className={`pointer-events-none absolute inset-0 z-20 size-full ${
-          slideVisible ? 'opacity-100' : 'opacity-0'
-        }`}
+        style={slideStyle}
+        className={`pointer-events-none absolute z-20 ${slideVisible ? 'opacity-100' : 'opacity-0'}`}
       />
       {/* スライド PDF はあるがまだ最初の描画前: 日本語スライドの漏れを防ぐ黒カバー */}
       {slideWanted && !paintedSlide && (
         <div
           data-testid="stage-slide-pending-cover"
-          className="pointer-events-none absolute inset-0 z-20 bg-black"
+          style={slideStyle}
+          className="pointer-events-none absolute z-20 bg-black"
         />
       )}
 
-      {/* Layer 3: 話者 PiP */}
-      {speakerBox && !mediaError && !pipFailed && (
+      {/* Layer 3: スライドに重なる話者枠だけ、元動画の同じ位置へ描き戻す */}
+      {speakerBox && !mediaError && !pipFailed && speakerOverlapsSlide && (
         <canvas
           ref={pipCanvasRef}
           data-testid="stage-speaker-pip"
           data-visible={pipActive ? 'true' : 'false'}
           aria-hidden="true"
-          style={pipStyle}
-          className={`pointer-events-none absolute z-30 rounded-lg shadow-[0_4px_18px_rgba(0,0,0,0.45)] ring-1 ring-white/15 transition-[bottom,opacity] duration-200 ${speakerPipPositionClass(
-            speakerBox.position
-          )} ${pipBottomClass} ${pipActive ? 'opacity-100' : 'opacity-0'}`}
+          style={speakerStyle}
+          className={`pointer-events-none absolute z-30 rounded-none border-0 shadow-none ${
+            pipActive ? 'opacity-100' : 'opacity-0'
+          }`}
         />
       )}
 
@@ -676,7 +683,7 @@ export function RecordingPlayer({
             data-testid="recording-caption-overlay"
             lang={caption.locale}
             dir={caption.direction}
-            className="max-w-[85%] rounded-md bg-black/75 px-3 py-1 text-center text-[clamp(13px,1.6vw,22px)] font-medium leading-snug text-white"
+            className="max-w-[80%] rounded bg-black/75 px-2.5 py-0.5 text-center text-[clamp(12px,1.35vw,20px)] font-medium leading-snug text-white"
           >
             {caption.text}
           </span>

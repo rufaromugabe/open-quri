@@ -283,6 +283,60 @@ describe('Unified recording stage', () => {
     expect(request).toHaveBeenCalled()
   })
 
+  it('places an overlapping speakerBox at its exact normalized coordinates with no card styling', () => {
+    renderScreen({ recording: withSpeakerBox(buildDemoRecording('ai-basics', 'lecture-01')) })
+    const pip = screen.getByTestId('stage-speaker-pip')
+    // mocked stage is 960x540, 16:9 video fills it
+    expect(pip.style.left).toBe('0px')
+    expect(pip.style.top).toBe(0.72 * 540 + 'px')
+    expect(pip.style.width).toBe(0.23 * 960 + 'px')
+    expect(pip.style.height).toBe(0.28 * 540 + 'px')
+    expect(pip.className).toContain('rounded-none')
+    expect(pip.className).not.toMatch(/shadow-\[|ring-|bottom-/)
+    const slide = screen.getByTestId('stage-slide-canvas')
+    expect(slide.style.left).toBe('0px')
+    expect(slide.style.top).toBe('0px')
+    expect(slide.style.width).toBe('960px')
+    expect(slide.style.height).toBe('540px')
+  })
+
+  it('keeps the speakerBox fixed in place when the controls show or hide', () => {
+    renderScreen({ recording: withSpeakerBox(buildDemoRecording('ai-basics', 'lecture-01')) })
+    const before = screen.getByTestId('stage-speaker-pip').getAttribute('style')
+    const stage = screen.getByTestId('unified-recording-stage')
+    fireEvent.pointerMove(stage)
+    expect(screen.getByTestId('stage-speaker-pip').getAttribute('style')).toBe(before)
+  })
+
+  it('draws the translated slide only inside slideRegion and leaves a non-overlapping speaker as native video', () => {
+    const recording: LectureRecording = {
+      ...withSpeakerBox(buildDemoRecording('ai-basics', 'lecture-01')),
+      slideRegion: { x: 0.2406, y: 0.0083, width: 0.7578, height: 0.7569 },
+    }
+    renderScreen({ recording })
+    const slide = screen.getByTestId('stage-slide-canvas')
+    expect(slide.style.left).toBe(0.2406 * 960 + 'px')
+    expect(slide.style.top).toBe(0.0083 * 540 + 'px')
+    expect(slide.style.width).toBe(0.7578 * 960 + 'px')
+    expect(slide.style.height).toBe(0.7569 * 540 + 'px')
+    // speaker box (x 0..0.23) is left of the slide region, so no overlay is drawn on top
+    expect(screen.queryByTestId('stage-speaker-pip')).not.toBeInTheDocument()
+  })
+
+  it('still paints the speakerBox when it overlaps the slideRegion', () => {
+    const recording: LectureRecording = {
+      ...buildDemoRecording('ai-basics', 'lecture-01'),
+      speakerBox: { x: 0.75, y: 0.7, width: 0.25, height: 0.3 },
+      slideRegion: { x: 0.2, y: 0, width: 0.8, height: 1 },
+    }
+    renderScreen({ recording })
+    const pip = screen.getByTestId('stage-speaker-pip')
+    expect(pip.style.left).toBe(0.75 * 960 + 'px')
+    expect(pip.style.top).toBe(0.7 * 540 + 'px')
+    expect(pip.style.width).toBe(0.25 * 960 + 'px')
+    expect(pip.style.height).toBe(0.3 * 540 + 'px')
+  })
+
   it('opens side-by-side comparison at the current slide page', async () => {
     const { handlers, unmount } = renderScreen()
     fireEvent.click(screen.getByRole('button', { name: /Compare slides/i }))

@@ -921,6 +921,8 @@ export interface components {
             slideTimeline: components["schemas"]["RecordingSlideSegment"][];
             /** @description 元動画に焼き込まれた話者カメラ枠の位置（任意）。指定時は統合ステージでスライド上に話者の PiP を重ねる */
             speakerBox?: components["schemas"]["RecordingSpeakerBox"];
+            /** @description 元動画内でスライドが占める矩形（任意、省略時は画面全体）。指定時は翻訳スライドをこの矩形だけに重ね、周囲の映像と話者枠は元動画のまま見せる */
+            slideRegion?: components["schemas"]["RecordingRegion"];
         };
         RecordingMediaTrack: {
             /**
@@ -1049,6 +1051,28 @@ export interface components {
              * @enum {string}
              */
             position: "bottom-left" | "bottom-right" | "top-right" | "top-left";
+        };
+        RecordingRegion: {
+            /**
+             * @description 元動画内での領域の左端（0..1 に正規化した座標）
+             * @example 0.2406
+             */
+            x: number;
+            /**
+             * @description 元動画内での領域の上端（0..1 に正規化した座標）
+             * @example 0.0083
+             */
+            y: number;
+            /**
+             * @description 元動画内での領域の幅（0..1 に正規化）
+             * @example 0.7578
+             */
+            width: number;
+            /**
+             * @description 元動画内での領域の高さ（0..1 に正規化）
+             * @example 0.7569
+             */
+            height: number;
         };
         MaterialDetail: components["schemas"]["MaterialBase"] & {
             /**
