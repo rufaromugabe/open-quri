@@ -64,4 +64,17 @@ async def get_lecture_recording(
                     lecture_slug=lecture_slug,
                 )
 
+    # バンドル内の相対スライド PDF（slides-en.pdf など）も静的配信 URL に解決する。
+    # document ID（doc-ja など）はそのまま返し、フロントが /v1/documents で解決する。
+    slides = payload.get("slides")
+    if isinstance(slides, dict) and isinstance(slides.get("documents"), dict):
+        for locale, ref in list(slides["documents"].items()):
+            if isinstance(ref, str) and ref.lower().endswith(".pdf"):
+                slides["documents"][locale] = _resolve_media_url(
+                    ref,
+                    public_base_url=settings.public_base_url,
+                    course_slug=course_slug,
+                    lecture_slug=lecture_slug,
+                )
+
     return LectureRecording.model_validate(payload)

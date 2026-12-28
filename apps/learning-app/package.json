@@ -8,6 +8,7 @@
     "pnpm": ">=9.0.0"
   },
   "scripts": {
+    "predev": "node ../../scripts/seed-demo.mjs --if-missing",
     "dev": "vite",
     "dev:desktop": "vite --mode desktop",
     "build": "tsc -b && vite build",

@@ -10,7 +10,9 @@
 
 ![OpenQuri multilingual lecture dubbing pipeline flowchart](docs/assets/lecture-pipeline-flow.gif)
 
-In Quri today, global participants can read translated PDF slides one language at a time, while Zoom lecture recordings open outside Quri with ungrounded machine captions. Long Japanese utterances frequently drift out of sync with slides, technical terms break across machine translation, and switching between one's own language and the original Japanese requires leaving the app.
+Some courses are offered only in Japanese. Quri already brings each course's materials together, including the links posted for lecture recordings on Zoom or other platforms. What is missing is the language side for those recordings. Live captioning and translation has not closed this gap: it produces word errors and unfinished sentences, the slides stay in Japanese, and there is no dubbed version that plays directly with the materials Quri already shares. So the gap for non-Japanese speakers has stayed large.
+
+OpenQuri closes it by using the lecture link that is already posted in the course materials. It reads that recording, then dubs and indexes it inside Quri, so students get the dubbed audio, translated slides, and a synced transcript they can search, all in one 16:9 player. The posted link is the source; nothing about how Quri shares materials needs to change.
 
 This fork adds a **locale-agnostic multilingual lecture-recording experience** inside OpenQuri's existing stack, driven directly by OpenQuri's locale master (`packages/contracts/locales/locales.json`: `ja`, `en`, `es`, `fr`, `ar` RTL, `hi`, plus any future locale):
 
@@ -49,24 +51,27 @@ Across both recordings, segments longer than 15 s drop from 275 / 1,251 (22.0%) 
 
 ### 2. How to Start & Switch Display Language
 
-#### Mock mode (zero backend, zero API keys — recommended for quick evaluation)
+#### Seeded demo (zero backend, zero API keys — recommended for quick evaluation)
+
+The repo ships an original Apache-2.0 demo recording in `seed/demo-recording/` (about 2.4 MB): a 40-second synthetic lecture with Japanese source audio and dubbed tracks, slide PDFs, a timestamped transcript in all 6 locales, and `slideRegion` / `speakerBox` layout metadata.
 
 ```bash
 pnpm install
+pnpm seed
 pnpm dev:mock
 ```
 
-1. Open `http://localhost:5173`, navigate to any course and lecture, and click **Watch recording** on the **Lecture recording (multilingual)** card.
-2. **Switch display language:** Open **Settings** (bottom-left profile menu) and select any of the 6 supported languages (`日本語`, `English`, `Español`, `Français`, `العربية`, `हिन्दी`). The UI, transcript default language, captions, and RTL layout update immediately.
-3. *(Optional)* To generate synthetic local demo MP4 videos into gitignored `apps/learning-app/public/demo-recording/` (requires `ffmpeg`, zero API keys):
+`pnpm dev:mock` and `pnpm dev` also seed automatically when the demo files are missing, so `pnpm seed` is only needed if you want to reset them.
 
-```bash
-node apps/learning-app/scripts/generate-demo-recording.mjs
-```
+1. Open `http://localhost:5173/courses/openquri-demo/lectures/demo-lecture`. The lecture's Course Material lists the slides and a posted lecture recording link (`講義録画（Zoom）`). Click **Watch recording** on the **Lecture recording (multilingual)** card.
+2. **Switch display language:** Open **Settings** (bottom-left profile menu) and select `日本語`, `English`, or `Español` (also `Français`, `العربية`, `हिन्दी`). The dubbed audio, captions, translated slides, and UI change together, and playback position is kept. The speaker camera from the source video stays in the corner over the translated slide.
+3. **Search the transcript:** type a word such as `language`, `idioma`, or `言語` in the transcript search to jump to the moment it is spoken.
 
-*(Even without generating local MP4s, the player provides an interactive timeline scrubber so transcript sync, language switching, RTL captions, and slide navigation work immediately.)*
+The other mock courses still use the older synthetic 96-second RAG demo lecture.
 
 #### Local `demo-api` mode (O-1)
+
+`pnpm seed` also copies the demo bundle to `apps/demo-api/data/recordings/openquri-demo/demo-lecture/`, where demo-api serves it at `GET /v1/courses/openquri-demo/lectures/demo-lecture/recording`. Relative media and slide PDF paths in `recording.json` are resolved to `/static/recordings/...`. demo-api itself still needs an LLM API key and a materials index for chat, so use mock mode for a zero-key check.
 
 Drop any `recording.json` bundle produced by `tools/lecture-pipeline` into `apps/demo-api/data/recordings/<course_slug>/<lecture_slug>/` and run `pnpm dev`:
 
@@ -117,6 +122,64 @@ You can also pass a video URL directly, without Quri, for example a public YouTu
 cd tools/lecture-pipeline
 uv run quri-lecture-pipeline --vtt lecture.vtt --video "https://www.youtube.com/watch?v=<id>" --slides-pdf slides.pdf --out ./bundle
 ```
+
+### Pipeline architecture and cost for a 2-hour lecture
+
+1. **Find the recording.** `ingest-quri` reads the lecture materials from the Quri API and picks the posted recording link (Zoom, YouTube, Vimeo, or a direct video file), plus the slide PDF.
+2. **Detect the layout.** A frame scan finds the slide area (`slideRegion`) and the speaker camera (`speakerBox`), so the player can put translated slides in the slide area and keep the speaker visible.
+3. **Transcribe and split.** Cohere Transcribe 2.0 on Modal GPUs transcribes the Japanese audio, with speaker diarization. Long segments are split to 15 seconds or less so captions and slides stay in sync.
+4. **Translate with the slides.** Each segment is translated with the slide text as context, which keeps technical terms consistent with the slides.
+5. **Dub and align.** IndexTTS-2.5 on Modal clones the lecturer's voice for each language. The dubbed lines are placed back on the lecture timeline, and the translated slides are swapped in for the slide area.
+6. **Export once, serve many languages.** The heavy steps (layout, ASR, diarization) run once per lecture. Each extra language only adds translation, dubbing, and slide export. The result is one `recording.json` bundle per lecture.
+
+Cost for one 2-hour (120 min) lecture, from December 2026 list prices (Modal L4 about $0.80/hour, Gemini Flash for translation):
+
+| | 1 language | 5 languages | Slides, 16:9 video, searchable transcript |
+| --- | ---: | ---: | --- |
+| OpenQuri pipeline | ~$1.70–$2.20 | ~$8–$10 | Yes |
+| ElevenLabs Dubbing v2 / v2.5 ($2.20/min) | $264 | $1,320 | No, audio only |
+| ElevenLabs Dubbing v1 ($0.50/min) | $60 | $300 | No, audio only |
+
+For one language the OpenQuri side is about $0.12 for ASR and diarization (paid once for all languages), $0.05–$0.15 for translation, and $1.50–$2.00 for voice cloning.
+
+### Deployment
+
+**Docker Compose (local, Coolify, or a VPS)**
+
+```bash
+docker compose up --build
+# http://localhost:8080/courses/openquri-demo/lectures/demo-lecture
+```
+
+The image builds learning-app in mock mode with the seeded demo, so it needs no API keys and no backend. `Dockerfile` uses `node:24-bookworm-slim` and `nginx:1.27-alpine`, both multi-arch, so the same compose file builds on amd64 and on arm64 (for example an Oracle Cloud Ampere VPS). On Coolify, create an app from this repo with Docker Compose as the build pack and point the domain at port 80 of the `openquri` service. Set `OPENQURI_PORT` to change the host port.
+
+To serve the app against demo-api or a real Quri API instead, build with `VITE_API_BASE_URL=https://<api-host> docker compose up --build`.
+
+**Environment variables**
+
+`.env.example` lists every variable: Compose port and API URL, demo-api settings, pipeline settings (`PROVIDER_MODE`, `GEMINI_API_KEY`, `QURI_API_TOKEN`, `ZOOM_PASSCODE`), and the Modal worker settings. Copy it only if you need non-default values, and never commit a filled `.env`.
+
+**Modal GPU worker**
+
+The GPU settings used by the pipeline (6-GPU Cohere Transcribe 2.0 ASR with 10 s scaledown, 10-GPU IndexTTS with 20 s scaledown, `/tmp` tar staging) are in `tools/lecture-pipeline/src/quri_lecture_pipeline/modal_gpu.py`. The worker itself is the Booth GPU app, which is not vendored in this repo:
+
+```bash
+pip install modal && modal token new
+modal secret create booth-modal BOOTH_MODAL_TOKEN=... HF_TOKEN=...
+modal deploy modal_app/booth_gpu.py
+```
+
+`modal deploy` prints an HTTPS URL. Give that URL and the same token to the caller as `MODAL_GPU_URL` and `MODAL_TOKEN`. `HF_TOKEN` is only needed for pyannote diarization when there is no Zoom transcript. Without Modal, the pipeline still runs in `--provider-mode mock` and exports a bundle.
+
+**Run the pipeline on a public lecture URL**
+
+```bash
+cd tools/lecture-pipeline
+uv run quri-lecture-pipeline --vtt lecture.vtt --video "https://www.youtube.com/watch?v=<id>" --slides-pdf slides.pdf \
+  --source-lang ja --target-lang en,es --provider-mode mock --out ./bundle
+```
+
+Or start from the link posted in Quri with `ingest-quri` (see above), then copy `bundle/` to `apps/demo-api/data/recordings/<course_slug>/<lecture_slug>/`.
 
 ### 3. Main Changes from Upstream `open-quri`
 

@@ -1,0 +1,12 @@
+**/node_modules
+**/dist
+**/storybook-static
+**/.venv
+**/.pytest_cache
+**/.ruff_cache
+apps/demo-api/data
+apps/learning-app/public/demo-recording
+.git
+.env
+**/.env
+**/.env.local

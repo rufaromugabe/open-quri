@@ -69,6 +69,17 @@ const mockCourseList: Array<{
     instructor_question_enabled: false,
     closes_at: '2026-03-31T23:59:59+09:00',
   },
+  {
+    // 同梱シードデータ（seed/demo-recording）の多言語録画デモ用
+    slug: 'openquri-demo',
+    titles: {
+      ja: 'OpenQuri デモコース',
+      en: 'OpenQuri Demo Course',
+      es: 'Curso de demostración de OpenQuri',
+    },
+    start_date: '2026-04-01',
+    instructor_question_enabled: false,
+  },
 ]
 
 /** 起動時刻からの相対日時を ISO 文字列で返す（負値で過去） */
@@ -149,6 +160,17 @@ const mockLectures: Record<
       slug: 'lecture-01',
       titles: { ja: '第1回 形態素解析', en: 'Lecture 1: Morphological Analysis' },
       scheduled_at: '2025-10-08T10:00:00+09:00',
+    },
+  ],
+  'openquri-demo': [
+    {
+      slug: 'demo-lecture',
+      titles: {
+        ja: 'デモ講義 自分の言語で講義録画を見る',
+        en: 'Demo Lecture: Watch a lecture recording in your language',
+        es: 'Clase de demostración: vea la grabación en su idioma',
+      },
+      scheduled_at: '2026-04-08T10:00:00+09:00',
     },
   ],
   // slug ごとに受付状態を変える。日付経過で状態が変わらないよう、起動時刻からの相対値にする
@@ -257,6 +279,16 @@ const lectureMaterials: Record<
   ],
   'lecture-04': [
     { suffix: 'mat-1', title: '講義スライド', document_type: 'file', file_type: 'pdf' },
+  ],
+  // 教材に講義録画への外部リンクが載っている例。OpenQuri はこのリンクの録画を Quri の中で索引づけして吹き替える
+  'demo-lecture': [
+    { suffix: 'mat-1', title: '講義スライド', document_type: 'file', file_type: 'pdf' },
+    {
+      suffix: 'mat-recording',
+      title: '講義録画（Zoom）',
+      document_type: 'link',
+      external_url: 'https://example.com/recordings/openquri-demo-lecture.mp4',
+    },
   ],
   'lecture-05': [
     { suffix: 'mat-1', title: '講義スライド', document_type: 'file', file_type: 'pdf' },
