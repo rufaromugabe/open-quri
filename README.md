@@ -6,6 +6,66 @@
 **Primary Theme:** Theme 2 — Materials and lecture recordings in your language (with Theme 1 alignment: machine-translation indicators, one-click original comparison, and full RTL support)  
 **Author:** Rufaro Mugabe (`@rufaromugabe`)
 
+## Demo Video
+
+**[Watch / Download Demo Video (3:06, 1080p MP4)](https://github.com/rufaromugabe/open-quri/releases/download/demo-v1/openquri-promo.mp4)** · [Release page (`demo-v1`)](https://github.com/rufaromugabe/open-quri/releases/tag/demo-v1)
+
+The video shows Japanese to English and Spanish live playback in the unified 16:9 player, transcript search, mobile fullscreen, the 4-stage dubbing pipeline in sync with the narration, and the cost and benchmark numbers.
+
+The video is attached to the GitHub Release and is not committed to this repository. The public lecture clip in it is from the University of Tokyo OpenCourseWare course *Introduction to Data Mining* (Prof. Junichiro Mori), licensed CC BY-NC-ND. It is shown for demonstration only and is not part of this Apache-2.0 source tree.
+
+## How to Test It
+
+Requirements: Node.js 24 or newer and pnpm 9 or newer (`corepack enable` provides pnpm). No API keys are needed for the steps below.
+
+### 1. Local quickstart (with seeded demo course)
+
+```bash
+git clone https://github.com/rufaromugabe/open-quri.git
+cd open-quri
+pnpm install
+pnpm dev
+```
+
+`pnpm dev` runs the learning-app `predev` script first, which seeds the Apache-2.0 40-second `OpenQuri Demo Course` recording (Japanese source audio plus dubbed tracks, slide PDFs, and transcripts in `ja`, `en`, `es`, `fr`, `ar`, and `hi`) if it is missing. To copy or reset the seed files by hand, run `pnpm seed`.
+
+Without demo-api settings (no `uv`, API key, or materials index), `pnpm dev` starts the app in MSW mock mode, which is enough for this walkthrough. `pnpm dev:mock` starts the same mock mode directly.
+
+Open http://localhost:5173/courses/openquri-demo/lectures/demo-lecture
+
+### 2. What to test in the browser (5-minute walkthrough)
+
+1. **Open the recording.** Go to `OpenQuri Demo Course` and open the demo lecture. Its Course Material page lists the slides and the posted recording link `講義録画（Zoom）`. Click **Watch recording** on the **Lecture recording (multilingual)** card. You can also open http://localhost:5173/courses/openquri-demo/lectures/demo-lecture/recording directly.
+2. **Switch the display language.** Open **Settings** from the profile menu at the bottom left and pick `日本語`, `English`, `Español`, `Français`, `العربية`, or `हिन्दी` under **Language**. Check that the unified 16:9 lecture video, dubbed audio, translated slides, and captions all change to that language, and that the playback position is kept. With `العربية`, the UI and transcript should render right-to-left.
+3. **Search the transcript.** Type a keyword in the **Search transcript…** box, for example `language` in English, `idioma` in Spanish, or `言語` in Japanese. Click a matching timestamp and check that playback jumps to that moment.
+4. **Mobile fullscreen.** Open the browser dev tools, switch to a mobile viewport about `360px` wide, and tap the **Fullscreen** button on the player. The 16:9 stage should fill the screen with the dubbed audio, translated slides, and captions still in sync. Tap again to exit.
+
+### 3. Docker Compose (optional one-command deploy test)
+
+```bash
+docker compose up --build
+```
+
+Open http://localhost:8080/courses/openquri-demo/lectures/demo-lecture
+
+The image serves the app in mock mode with the seeded demo, with no API keys and no backend. It builds on amd64 and arm64. Set `OPENQURI_PORT` to use a different host port.
+
+### 4. Automated tests
+
+Frontend (Vitest unit tests across the workspace):
+
+```bash
+pnpm test
+```
+
+Python lecture pipeline:
+
+```bash
+cd tools/lecture-pipeline
+uv sync --all-extras
+uv run pytest
+```
+
 ### 1. Problem & Design
 
 ![OpenQuri multilingual lecture dubbing pipeline flowchart](docs/assets/lecture-pipeline-flow.gif)
