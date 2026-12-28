@@ -66,6 +66,58 @@ uv sync --all-extras
 uv run pytest
 ```
 
+### 5. Run the dubbing pipeline on a lecture (admin CLI)
+
+`pnpm dub` checks whether a target lecture is ready, prints a console readiness report, and then builds its `recording.json` bundle straight into the folder `demo-api` serves recordings from (`apps/demo-api/data/recordings/<course>/<lecture>/`, the `recordings_dir` setting). You only need the course and lecture slugs: the API defaults to `QURI_API_BASE` or `http://127.0.0.1:8001`, the target languages default to `en,es,fr,ar,hi`, the source locale to `ja`, and the provider mode to `PROVIDER_MODE` or `mock`.
+
+The Quri API must be running first. Local `demo-api` starts with `pnpm dev` only when its prerequisites are in place (`uv`, an LLM API key, and a materials index at `apps/demo-api/data/index.sqlite`); otherwise `pnpm dev` falls back to MSW mock mode, which has no API on port 8001.
+
+Check readiness without writing anything (`--check` exits `0` when the lecture is ready and `1` when a required item is missing):
+
+```bash
+pnpm dub --course openquri-demo --lecture demo-lecture --check
+```
+
+Run the dubbing pipeline:
+
+```bash
+pnpm dub --course openquri-demo --lecture demo-lecture
+```
+
+Both `pnpm dub --course ...` and `pnpm dub -- --course ...` work. Optional overrides are passed through: `--video <path>` / `--video-url <url>`, `--vtt <path>`, `--slides-pdf <path-or-url>`, `--slides-json`, `--zoom-passcode`, `--quri-token`, `--quri-cookie`, `--fixture-dir`, `--download-video`, `--out`, `--quri-api-base`, and `--provider-mode`.
+
+Example readiness report for a lecture that is ready:
+
+```text
+OpenQuri dub preflight: course=demo-course lecture=lecture-01
+  API: http://127.0.0.1:8001   provider: mock   output: /workspace/open-quri/apps/demo-api/data/recordings/demo-course/lecture-01
+------------------------------------------------------------------------
+[OK]      Quri API & lecture: demo-course/lecture-01 found on http://127.0.0.1:8001.
+[OK]      Video link: zoom link posted in the lecture materials: https://example.zoom.us/rec/share/synthetic-share-token
+[OK]      Slide PDF: slide material 11111111-1111-4111-8111-111111111111 (ja).
+[WARN]    Transcript: Mock mode: using a fixture/synthetic transcript (fine for testing).
+[OK]      Provider: mock mode (no API key needed).
+------------------------------------------------------------------------
+Ready to run (1 warning(s)).
+```
+
+When something is missing, the report marks it `[MISSING]`, ends with `Cannot run yet (N missing item(s))`, and exits `1` without a traceback. Each missing item comes with the fix. Local `demo-api` has no admin upload page and no upload API: courses, lectures, and materials come from `apps/demo-api/data/materials/manifest.json`, and the index is rebuilt with `uv run python scripts/build_index.py --materials-dir data/materials --output data/index.sqlite` (run from `apps/demo-api`). That manifest only supports `.txt`/`.md` file materials, so it cannot hold a video link or a slide PDF; for local `demo-api`, pass the recording with `--video` / `--video-url` and the slides with `--slides-pdf`. For example, if the lecture slug does not exist:
+
+```text
+[MISSING] Lecture lookup: Lecture 'lecture-77' was not found in course 'demo-course' on http://127.0.0.1:8001.
+          Lectures in course 'demo-course': lecture-01
+          Available courses: demo-course (lecture-01)
+          How to add a lecture in local demo-api (there is no admin upload page or upload API):
+            1. Edit apps/demo-api/data/materials/manifest.json and add the course/lecture entry, e.g.
+               {"slug": "demo-course", "title": "...", "lectures": [{"slug": "lecture-77", "title": "...", "materials": [{"title": "...", "file": "notes.md"}]}]}
+            2. Put the referenced .txt/.md material files in apps/demo-api/data/materials/
+            3. Rebuild the index (from apps/demo-api):
+               uv run python scripts/build_index.py --materials-dir data/materials --output data/index.sqlite
+            4. Restart demo-api (pnpm dev). See apps/demo-api/README.md, '教材索引（index.sqlite）の作り方'.
+```
+
+A missing slide PDF is only a `[WARN]`, and the pipeline still runs. When the run finishes, it prints where `recording.json` was written and the preview URL, for example `http://localhost:5173/courses/openquri-demo/lectures/demo-lecture`.
+
 ### 1. Problem & Design
 
 ![OpenQuri multilingual lecture dubbing pipeline flowchart](docs/assets/lecture-pipeline-flow.gif)

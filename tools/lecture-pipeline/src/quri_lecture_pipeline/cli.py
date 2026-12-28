@@ -262,6 +262,10 @@ def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv and argv[0] == "ingest-quri":
         return ingest_quri(argv[1:])
+    if argv and argv[0] == "dub":
+        from .dub import dub
+
+        return dub(argv[1:])
     args = build_parser().parse_args(argv)
     timeline = load_slide_timeline(args.slides_json) if args.slides_json else []
     targets = [code.strip() for code in args.target_lang.split(",") if code.strip()]
