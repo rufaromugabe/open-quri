@@ -19,6 +19,18 @@ from .slides import SlideSegment, map_lines_to_slides
 from .vtt import TimedCue
 
 
+def _fill_pages(cues: list[TimedCue], timeline: list[SlideSegment]) -> list[int]:
+    """Slide page per cue. Lines in a gap keep the previous page (the contract needs >= 1)."""
+    pages = map_lines_to_slides(cues, timeline)
+    last = timeline[0].page if timeline else 1
+    filled: list[int] = []
+    for page in pages:
+        if page is not None:
+            last = page
+        filled.append(last)
+    return filled
+
+
 def build_recording_bundle(
     *,
     source_locale: str,
@@ -37,7 +49,7 @@ def build_recording_bundle(
     computed_duration = (
         duration if duration is not None else (max((c.end for c in cues), default=0.0))
     )
-    slide_pages = map_lines_to_slides(cues, slide_timeline)
+    slide_pages = _fill_pages(cues, slide_timeline)
 
     lines: list[RecordingTranscriptLine] = []
     for idx, cue in enumerate(cues):
@@ -61,11 +73,14 @@ def build_recording_bundle(
             )
         )
 
+    # Only tracks that exist are listed; the player falls back for transcript-only locales.
     media: dict[str, RecordingMediaTrack] = {}
     for locale in available_locales:
-        url = media_urls.get(locale) or media_urls.get(
-            source_locale, f"original-{source_locale}.mp4"
-        )
+        url = media_urls.get(locale)
+        if not url:
+            if locale != source_locale:
+                continue
+            url = f"original-{source_locale}.mp4"
         media[locale] = RecordingMediaTrack(
             videoUrl=url,
             machineTranslated=(locale != source_locale),
