@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import os
 import re
+import shutil
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -100,7 +101,16 @@ def build_dub_parser() -> argparse.ArgumentParser:
         "--zoom-passcode", default=None, help="Zoom passcode (default: ZOOM_PASSCODE)"
     )
     parser.add_argument(
-        "--vtt", type=Path, default=None, help="Use this transcript instead of Zoom's"
+        "--vtt",
+        type=Path,
+        default=None,
+        help="Opt in to this transcript instead of running GPU ASR and diarization",
+    )
+    parser.add_argument(
+        "--dub-lang",
+        default=None,
+        help="Comma-separated targets to voice (default: every target IndexTTS can voice; "
+        "'none' for transcripts only)",
     )
     parser.add_argument("--slides-json", type=Path, default=None, help="Optional slides.json path")
     parser.add_argument("--video", default=None, help="Lecture video: local file or http(s) URL")
@@ -108,6 +118,9 @@ def build_dub_parser() -> argparse.ArgumentParser:
         "--video-url", default=None, help="Lecture video URL (same as --video <url>)"
     )
     parser.add_argument("--slides-pdf", default=None, help="Slide PDF: local file or http(s) URL")
+    parser.add_argument(
+        "--slides-locale", default=None, help="Language of --slides-pdf (default: source locale)"
+    )
     parser.add_argument(
         "--fixture-dir",
         type=Path,
@@ -356,7 +369,7 @@ def preflight(args: argparse.Namespace, *, http_client=None) -> tuple[list[Check
     # 4. Transcript / ASR
     if args.vtt is not None:
         if args.vtt.is_file():
-            checks.append(Check(OK, "Transcript", f"using --vtt {args.vtt}"))
+            checks.append(Check(OK, "Transcript", f"using --vtt {args.vtt} (ASR skipped)"))
         else:
             checks.append(Check(MISSING, "Transcript", f"--vtt file not found: {args.vtt}"))
     elif provider_mode == "mock":
@@ -371,43 +384,10 @@ def preflight(args: argparse.Namespace, *, http_client=None) -> tuple[list[Check
                     "Mock mode: using a fixture/synthetic transcript (fine for testing).",
                 )
             )
-    elif provider is None:
-        pass  # video already reported missing
-    elif provider == "zoom":
-        checks.append(
-            Check(
-                WARN,
-                "Transcript",
-                "gemini mode: the transcript will be fetched from Zoom; if Zoom has none, run ASR or pass --vtt <path>.",
-            )
-        )
-    else:
-        checks.append(
-            Check(
-                MISSING,
-                "Transcript",
-                f"No transcript attached for this {provider} video (gemini mode).",
-                [
-                    "Run Modal ASR on the video and pass the result with --vtt <path>, or use --provider-mode mock."
-                ],
-            )
-        )
 
     # 5. Provider & credentials
     if provider_mode == "gemini":
-        if os.environ.get("GEMINI_API_KEY"):
-            checks.append(Check(OK, "Provider", "gemini mode; GEMINI_API_KEY is set."))
-        else:
-            checks.append(
-                Check(
-                    MISSING,
-                    "Provider",
-                    "gemini mode needs GEMINI_API_KEY, which is not set.",
-                    [
-                        "Export GEMINI_API_KEY=... (never commit it), or run with --provider-mode mock."
-                    ],
-                )
-            )
+        checks.extend(_live_checks(args, targets))
     elif provider_mode == "mock":
         checks.append(Check(OK, "Provider", "mock mode (no API key needed)."))
     else:
@@ -421,6 +401,190 @@ def preflight(args: argparse.Namespace, *, http_client=None) -> tuple[list[Check
         )
 
     return checks, info
+
+
+def _live_checks(args: argparse.Namespace, targets: list[str]) -> list[Check]:
+    from .cli import parse_dub_lang
+    from .gpu.asr_engine import ASR_LANGUAGES
+    from .gpu.tts_engine import TTS_LANGUAGES
+    from .gpu_client import GpuClient, GpuError, gpu_token, resolve_endpoint
+    from .pipeline import plan_voice_locales
+    from .translate import translation_backend, vertex_configured
+
+    checks: list[Check] = []
+    backend = translation_backend()
+    has_key = bool(os.environ.get("GEMINI_API_KEY"))
+    has_vertex = vertex_configured()
+    if backend not in ("auto", "ai-studio", "vertex"):
+        checks.append(
+            Check(MISSING, "Provider", "QURI_TRANSLATE_BACKEND must be auto, ai-studio or vertex.")
+        )
+    elif has_key and backend != "vertex":
+        extra = " (Vertex AI fallback configured)" if has_vertex and backend == "auto" else ""
+        checks.append(Check(OK, "Provider", f"gemini mode; GEMINI_API_KEY is set{extra}."))
+    elif has_vertex and backend != "ai-studio":
+        checks.append(Check(OK, "Provider", "gemini mode; using Vertex AI credentials."))
+    else:
+        checks.append(
+            Check(
+                MISSING,
+                "Provider",
+                "gemini mode needs GEMINI_API_KEY, which is not set.",
+                [
+                    "Export GEMINI_API_KEY=... (never commit it), or configure Vertex AI with",
+                    "VERTEX_SA_JSON or GOOGLE_APPLICATION_CREDENTIALS, or run with --provider-mode mock.",
+                ],
+            )
+        )
+
+    missing_tools = [t for t in ("ffmpeg", "ffprobe") if not shutil.which(t)]
+    if missing_tools:
+        checks.append(
+            Check(
+                MISSING,
+                "ffmpeg",
+                f"{', '.join(missing_tools)} not found on PATH.",
+                ["Install FFmpeg (e.g. apt install ffmpeg or brew install ffmpeg)."],
+            )
+        )
+    else:
+        checks.append(Check(OK, "ffmpeg", "ffmpeg and ffprobe found."))
+    if not shutil.which("pdftoppm"):
+        checks.append(
+            Check(
+                WARN,
+                "Slide sync",
+                "pdftoppm not found; slide sync will be skipped.",
+                ["Install poppler-utils to enable slide sync."],
+            )
+        )
+
+    use_asr = args.vtt is None
+    source = args.source_locale.lower().split("-")[0]
+    if use_asr and source not in ASR_LANGUAGES:
+        checks.append(
+            Check(
+                MISSING,
+                "Transcript",
+                f"Cohere Transcribe does not support source locale '{args.source_locale}'.",
+                [f"Supported: {', '.join(ASR_LANGUAGES)}. Or opt in to a transcript with --vtt."],
+            )
+        )
+
+    requested = parse_dub_lang(args.dub_lang)
+    voiced, unsupported = plan_voice_locales(targets, args.source_locale, requested)
+    if unsupported:
+        checks.append(
+            Check(
+                WARN,
+                "Voice",
+                f"IndexTTS-2.5 cannot voice {', '.join(unsupported)}; transcript only.",
+                [f"Voice languages: {', '.join(TTS_LANGUAGES)}."],
+            )
+        )
+    if voiced:
+        checks.append(Check(OK, "Voice", f"cloning voices for {', '.join(voiced)}."))
+    elif not unsupported:
+        checks.append(Check(WARN, "Voice", "no locales selected for voicing; transcripts only."))
+
+    if not use_asr and not voiced:
+        return checks
+
+    label = "GPU (ASR + TTS)" if use_asr else "GPU (TTS)"
+    token = gpu_token()
+    health: dict | None = None
+    endpoint = None
+    try:
+        endpoint = resolve_endpoint()
+    except GpuError as exc:
+        checks.append(Check(MISSING, label, str(exc)))
+    if len(token) < 16:
+        checks.append(
+            Check(
+                MISSING,
+                "GPU token",
+                "QURI_GPU_TOKEN is missing or shorter than 16 characters.",
+                ["Use the same QURI_GPU_TOKEN stored in the quri-lecture-gpu Modal secret."],
+            )
+        )
+    if endpoint and len(token) >= 16:
+        try:
+            with GpuClient(endpoint, token) as client:
+                health = client.health()
+        except (GpuError, httpx.HTTPError, ValueError) as exc:
+            checks.append(
+                Check(MISSING, label, f"GPU endpoint is not reachable ({type(exc).__name__}).")
+            )
+        else:
+            checks.append(Check(OK, label, f"{health.get('app') or 'endpoint'} is reachable."))
+            if use_asr and source in ASR_LANGUAGES:
+                checks.append(
+                    Check(OK, "Transcript", "Cohere Transcribe ASR + pyannote diarization on GPU.")
+                )
+            supported = health.get("tts_languages") or ["en"]
+            blocked = [c for c in voiced if c not in supported]
+            if blocked:
+                checks.append(
+                    Check(
+                        MISSING,
+                        "Voice",
+                        f"This GPU endpoint cannot voice {', '.join(blocked)}.",
+                        ["Deploy tools/lecture-pipeline/modal_app.py or limit --dub-lang."],
+                    )
+                )
+    if use_asr and health is None:
+        checks.append(
+            Check(
+                MISSING,
+                "Transcript",
+                "GPU ASR is unavailable, and there is no fallback to Zoom or VTT text.",
+                [
+                    "Fix the GPU items above, or explicitly opt in to a transcript with --vtt <path>."
+                ],
+            )
+        )
+
+    if use_asr:
+        hf_local = bool(os.environ.get("HF_TOKEN"))
+        hf_remote = health.get("hf_token") if health else None
+        if hf_remote is True:
+            checks.append(Check(OK, "HF token", "HF_TOKEN is configured on the GPU app."))
+        elif hf_remote is False:
+            checks.append(
+                Check(
+                    MISSING,
+                    "HF token",
+                    "The GPU app has no HF_TOKEN for pyannote diarization.",
+                    ["Add HF_TOKEN to the quri-lecture-gpu Modal secret and redeploy."],
+                )
+            )
+        elif hf_local:
+            checks.append(
+                Check(
+                    WARN,
+                    "HF token",
+                    "HF_TOKEN is set locally; it must also be in the Modal secret.",
+                )
+            )
+        elif health is not None:
+            checks.append(
+                Check(
+                    WARN,
+                    "HF token",
+                    "Could not confirm HF_TOKEN on this GPU endpoint.",
+                    ["pyannote diarization needs HF_TOKEN in the endpoint's Modal secret."],
+                )
+            )
+        else:
+            checks.append(
+                Check(
+                    MISSING,
+                    "HF token",
+                    "HF_TOKEN for pyannote diarization could not be confirmed.",
+                    ["Store HF_TOKEN in the quri-lecture-gpu Modal secret."],
+                )
+            )
+    return checks
 
 
 def print_report(args: argparse.Namespace, checks: list[Check], out: Path) -> int:
@@ -489,6 +653,8 @@ def dub(argv: list[str], *, http_client=None, zoom_client=None) -> int:
         ("--quri-cookie", args.quri_cookie),
         ("--zoom-passcode", args.zoom_passcode),
         ("--vtt", args.vtt),
+        ("--dub-lang", args.dub_lang),
+        ("--slides-locale", args.slides_locale),
         ("--slides-json", args.slides_json),
         ("--video", args.video),
         ("--video-url", args.video_url),

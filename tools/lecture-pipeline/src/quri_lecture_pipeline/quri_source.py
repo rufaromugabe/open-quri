@@ -362,6 +362,7 @@ def fetch_zoom_recording(
     passcode: str | None = None,
     source_locale: str = "ja",
     client: httpx.Client | None = None,
+    fetch_transcript: bool = True,
 ) -> ZoomDownload:
     """Resolve a Zoom cloud share link to MP4 + transcript VTT and save them into dest."""
     if not is_zoom_recording_url(zoom_url):
@@ -454,7 +455,7 @@ def fetch_zoom_recording(
                         handle.write(chunk)
 
         transcript_path: Path | None = None
-        vtt_url = info.get("transcriptUrl")
+        vtt_url = info.get("transcriptUrl") if fetch_transcript else None
         if isinstance(vtt_url, str) and vtt_url:
             vtt = http.get(urljoin(base, vtt_url), headers={"Referer": page_url})
             if vtt.status_code < 400 and b"-->" in vtt.content:
