@@ -2855,6 +2855,7 @@ name = "quri-lecture-pipeline"
 version = "0.1.0"
 source = { editable = "tools/lecture-pipeline" }
 dependencies = [
+    { name = "cryptography" },
     { name = "httpx" },
     { name = "numpy" },
     { name = "pillow" },
@@ -2873,8 +2874,9 @@ gpu = [
 
 [package.metadata]
 requires-dist = [
+    { name = "cryptography", specifier = ">=42.0" },
     { name = "httpx", specifier = ">=0.28.1" },
-    { name = "modal", marker = "extra == 'gpu'", specifier = ">=0.73.0" },
+    { name = "modal", marker = "extra == 'gpu'", specifier = ">=1.0.0" },
     { name = "numpy", specifier = ">=2.0" },
     { name = "pillow", specifier = ">=10.0" },
     { name = "pydantic", specifier = ">=2.0.0" },
