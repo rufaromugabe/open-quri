@@ -1,6 +1,8 @@
 # quri-lecture-pipeline
 
-Builds locale-agnostic OpenQuri `recording.json` bundles from a WebVTT transcript and slides.
+Builds locale-agnostic OpenQuri `recording.json` bundles. `dub` and `ingest-quri` with
+`--provider-mode gemini` run the full pipeline: GPU ASR and diarization, slide sync, Gemini
+translation and cloned-voice dubbing. `modal_app.py` is the GPU app to deploy on Modal.
 See the root [README](../../README.md) for the full walkthrough.
 
 ## Video sources
@@ -33,7 +35,7 @@ uv run quri-lecture-pipeline \
 - `--video` takes a local file or an `http(s)` URL; `--video-url` is an explicit alias for a URL.
 - `--slides-pdf` takes a local PDF or an `http(s)` PDF URL.
 - The video is saved as `original-<source-lang>.<ext>` and the PDF as `slides-<source-lang>.pdf` in the bundle.
-- `--vtt` is still required: the bundle is built from the transcript.
+- The standalone command requires `--vtt` and writes transcripts only. Use `pnpm dub` for dubbing.
 
 Other examples:
 
@@ -61,9 +63,8 @@ uv run quri-lecture-pipeline ingest-quri \
 - `--video` / `--video-url` override the discovered link (useful when the lecture has no video link).
 - `--slides-pdf` overrides the discovered slide PDF (local file or URL).
 - Mock mode (default) never downloads video unless you add `--download-video`.
-- With `--provider-mode gemini`, Zoom links are resolved as before (MP4 + transcript). Other
-  providers are downloaded, but they carry no Zoom transcript, so pass `--vtt` (or run ASR on the
-  downloaded video).
+- With `--provider-mode gemini`, the video is downloaded and transcribed by the GPU app. `--vtt`
+  is an explicit opt-in that skips ASR.
 
 ## Development
 

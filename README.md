@@ -78,13 +78,20 @@ Check readiness without writing anything (`--check` exits `0` when the lecture i
 pnpm dub --course openquri-demo --lecture demo-lecture --check
 ```
 
-Run the dubbing pipeline:
+Run the mock pipeline (no paid calls, transcripts only):
 
 ```bash
 pnpm dub --course openquri-demo --lecture demo-lecture
 ```
 
-Both `pnpm dub --course ...` and `pnpm dub -- --course ...` work. Optional overrides are passed through: `--video <path>` / `--video-url <url>`, `--vtt <path>`, `--slides-pdf <path-or-url>`, `--slides-json`, `--zoom-passcode`, `--quri-token`, `--quri-cookie`, `--fixture-dir`, `--download-video`, `--out`, `--quri-api-base`, and `--provider-mode`.
+Run the full dubbing pipeline (after the setup in [Dubbing pipeline](#dubbing-pipeline)):
+
+```bash
+pnpm dub --course <course> --lecture <lecture> --provider-mode gemini --target-lang en --check
+pnpm dub --course <course> --lecture <lecture> --provider-mode gemini --target-lang en
+```
+
+Both `pnpm dub --course ...` and `pnpm dub -- --course ...` work. Optional overrides are passed through: `--video <path>` / `--video-url <url>`, `--vtt <path>`, `--dub-lang <locales|none>`, `--slides-pdf <path-or-url>`, `--slides-locale <locale>`, `--slides-json`, `--zoom-passcode`, `--quri-token`, `--quri-cookie`, `--fixture-dir`, `--download-video`, `--out`, `--quri-api-base`, and `--provider-mode`.
 
 Example readiness report for a lecture that is ready:
 
@@ -217,8 +224,8 @@ uv run quri-lecture-pipeline ingest-quri \
   --out ../../apps/demo-api/data/recordings/ml-basics/nn
 
 # Live Quri: token from QURI_API_TOKEN (or --quri-token / --quri-cookie).
-# With --provider-mode gemini the Zoom share link is resolved to MP4 + transcript
-# (passcode via --zoom-passcode or ZOOM_PASSCODE). Mock mode never contacts Zoom;
+# With --provider-mode gemini the video is downloaded and transcribed by GPU ASR
+# (Zoom passcode via --zoom-passcode or ZOOM_PASSCODE). Mock mode never contacts Zoom;
 # it uses --vtt, a .vtt in --fixture-dir, or a synthetic transcript.
 uv run quri-lecture-pipeline ingest-quri \
   --quri-api-base https://<live-quri-api> \
@@ -234,6 +241,43 @@ You can also pass a video URL directly, without Quri, for example a public YouTu
 cd tools/lecture-pipeline
 uv run quri-lecture-pipeline --vtt lecture.vtt --video "https://www.youtube.com/watch?v=<id>" --slides-pdf slides.pdf --out ./bundle
 ```
+
+### Dubbing pipeline
+
+`pnpm dub --provider-mode gemini` produces a dubbed lecture end to end:
+
+1. **Source.** The lecture video is downloaded and its audio extracted at 48 kHz.
+2. **ASR and diarization.** Cohere Transcribe 2.0 transcribes the audio on Modal GPUs with word timestamps, and pyannote labels the speakers. There is no fallback to Zoom or VTT text: if the GPU app is unavailable the preflight reports `[MISSING]`. `--vtt <path>` is an explicit opt-in that skips ASR and diarization.
+3. **Segmentation.** Windows longer than 15 s are split on the ASR word timestamps, preferring sentence ends and pauses.
+4. **Slide sync.** Video frames are matched to the pages of the slide PDF to build `slideTimeline`, and each transcript line gets the page shown at that time. Stretches with no matching slide stay as gaps, so the player shows the original video there. `slideRegion` and `speakerBox` are then detected from the matched pages.
+5. **Translation.** Gemini Flash translates the text into any target language, using the slide text as terminology context and each line's duration as a length hint.
+6. **Voice.** One clean 6–15 s reference clip per speaker is chosen automatically from the lecture. IndexTTS-2.5 on Modal (L4/A10G) clones each speaker's voice. A speaker with too little clean speech gets a stock voice.
+7. **Pacing.** Lines are placed on the lecture clock at natural speed. A line may borrow the silence after it, speed-up is capped at 1.15×, and no source-language audio is mixed under the dub. Each dubbed track is exported as `dubbed-<locale>.mp4` with 48 kHz audio.
+8. **Export.** `recording.json` lists only the media tracks that were actually produced, points slides at the PDFs copied into the bundle, and uses the video's real duration.
+
+IndexTTS-2.5 can voice `zh`, `en`, `ja`, `es` and `ar`. Other targets, such as `fr` and `hi`, get translated transcripts only and are reported with `[WARN]`. Use `--dub-lang en` to voice only some targets, or `--dub-lang none` for transcripts only. If `--slides-pdf` is in another language than the lecture, pass `--slides-locale`.
+
+Finished ASR, translation, slide sync and voice stages are cached in a `.dub-cache` folder outside the bundle (or under `QURI_DUB_CACHE`), so rerunning after a failure does not repeat them. An interrupted GPU job is resumed. Delete that folder to start over.
+
+#### Setup
+
+Install FFmpeg and poppler-utils (`pdftoppm`, `pdftotext`).
+
+**Hugging Face.** Create a read token and accept the access conditions of [pyannote/speaker-diarization-3.1](https://huggingface.co/pyannote/speaker-diarization-3.1), [pyannote/segmentation-3.0](https://huggingface.co/pyannote/segmentation-3.0) and [pyannote/speaker-diarization-community-1](https://huggingface.co/pyannote/speaker-diarization-community-1).
+
+**Modal.** Deploy the bundled GPU app on your own account:
+
+```bash
+cd tools/lecture-pipeline
+uv run --extra gpu modal token new
+export QURI_GPU_TOKEN="$(openssl rand -hex 32)"
+uv run --extra gpu modal secret create quri-lecture-gpu QURI_GPU_TOKEN="$QURI_GPU_TOKEN" HF_TOKEN=<your-hf-token>
+uv run --extra gpu modal deploy modal_app.py
+```
+
+Keep `QURI_GPU_TOKEN` in your environment when running `pnpm dub`. The pipeline finds the deployed `quri-lecture-gpu` app through your Modal login (`~/.modal.toml` or `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET`). To use an existing compatible endpoint instead, set `QURI_GPU_ENDPOINT` to its URL and `QURI_GPU_TOKEN` to its worker key.
+
+**Gemini.** Set `GEMINI_API_KEY` (Google AI Studio). `QURI_GEMINI_MODEL` overrides the default `gemini-2.5-flash`. For a Vertex AI fallback, set `VERTEX_SA_JSON` to a service-account key or point `GOOGLE_APPLICATION_CREDENTIALS` at one. The fallback is used when `GEMINI_API_KEY` is absent or AI Studio returns 401, 402, 403 or 429. Optional settings are `GOOGLE_CLOUD_PROJECT`, `QURI_VERTEX_LOCATION` (default `global`), `QURI_VERTEX_MODEL`, and `QURI_TRANSLATE_BACKEND` (`auto`, `ai-studio` or `vertex`).
 
 ### Pipeline architecture and cost for a 2-hour lecture
 
@@ -301,7 +345,7 @@ Or start from the link posted in Quri with `ingest-quri` (see above), then copy 
 | Demo API | `apps/demo-api/src/presentation/rest/recordings.py` | Serves local `recording.json` + `/static/recordings/` with path-traversal protection |
 | Learning App | `apps/learning-app/src/features/lecture-recording/`, `RecordingPage.tsx`, `recording-screen.tsx` | Full-screen split recording viewer, 6-locale switcher, RTL transcript, side-by-side slides |
 | Mocks & i18n | `apps/learning-app/src/mocks/handlers/recordings.ts`, `src/i18n/locales/*.json` | 100% synthetic 6-locale Multimodal RAG demo lecture; 32 `recording_*` keys in all 6 languages |
-| Pipeline CLI | `tools/lecture-pipeline/` | Multi-language VTT `<= 15s` splitter, slide mapper, speech cleaner, `recording.json` exporter |
+| Pipeline CLI | `tools/lecture-pipeline/` | End-to-end dubbing: Modal ASR, diarization, slide sync, Gemini translation, cloned-voice TTS, pacing and `recording.json` export |
 
 ### 4. Points We Would Like Evaluated
 
@@ -324,8 +368,23 @@ Because dubbed audio, translated transcripts, and slide-synced video are **gener
 ### 6. External Libraries & APIs Used
 
 - **Frontend:** Existing OpenQuri workspace packages only (React 19, Vite 7, TanStack Query, Zustand, Tailwind CSS 4, shadcn/ui, `@quri/material-viewer`, MSW 2 — MIT / Apache-2.0). No extra frontend runtime dependencies were added.
-- **Pipeline (`tools/lecture-pipeline`):** `httpx` (BSD-3-Clause), `pydantic` (MIT), optional `modal` (Apache-2.0), optional `ffmpeg` (LGPL/GPL subprocess) and `poppler`/`pdftoppm` (GPL subprocess).
-- **Optional live AI APIs (BYOK via env vars, never required in mock mode):** Google Gemini API / Amazon Bedrock (Nova Micro/Lite) for slide-grounded translation; Modal GPU (Cohere Transcribe 2.0, IndexTTS-2) for ASR & voice cloning.
+- **Pipeline (`tools/lecture-pipeline`):** `httpx` (BSD-3-Clause), `pydantic` (MIT), `numpy` (BSD-3-Clause), `pillow` (MIT-CMU), `cryptography` (Apache-2.0 / BSD-3-Clause), `modal` client (Apache-2.0), FFmpeg (LGPL-2.1+ or GPL, run as a subprocess) and poppler-utils (GPL-2.0/3.0, run as a subprocess).
+- **GPU models and libraries (downloaded at deploy or run time, not bundled in this repository):**
+
+| Component | Use | License | Notes |
+| --- | --- | --- | --- |
+| [Cohere Transcribe 2.0](https://huggingface.co/CohereLabs/cohere-transcribe-2.0) | ASR | Apache-2.0 | |
+| [pyannote.audio](https://github.com/pyannote/pyannote-audio) | Diarization library | MIT | |
+| [pyannote/speaker-diarization-3.1](https://huggingface.co/pyannote/speaker-diarization-3.1) and [segmentation-3.0](https://huggingface.co/pyannote/segmentation-3.0) | Diarization models | MIT | Gated: requires a Hugging Face account and accepting the access conditions |
+| [pyannote/wespeaker-voxceleb-resnet34-LM](https://huggingface.co/pyannote/wespeaker-voxceleb-resnet34-LM) and [speaker-diarization-community-1](https://huggingface.co/pyannote/speaker-diarization-community-1) | Diarization models | CC-BY-4.0 | Attribution required |
+| [IndexTTS-2.5](https://github.com/index-tts/index-tts) (IndexTTS-2 family) | Voice cloning | bilibili Model Use License Agreement | **Restricted.** See below |
+| [Silero VAD](https://github.com/snakers4/silero-vad) | Voice activity detection | MIT | |
+| Transformers, Accelerate, huggingface_hub, ONNX Runtime, FastAPI | Model runtime and GPU API | Apache-2.0 / MIT | |
+| PyTorch, torchaudio | Model runtime | BSD-3-Clause / BSD-2-Clause | |
+
+- **IndexTTS license restrictions:** organizations with more than 100 million monthly active users or more than RMB 1 billion in annual revenue need a separate license from bilibili. The model and its outputs may not be used to improve other AI models except IndexTTS derivatives or non-commercial models. Downstream recipients must be bound by the same terms, and high-risk uses such as medical, military or automated decision-making are prohibited. Model outputs count as derivative works under that agreement.
+- **Hosted services (your own credentials, not used in mock mode):** Google Gemini API ([Gemini API Additional Terms](https://ai.google.dev/gemini-api/terms)) or Vertex AI ([Google Cloud terms](https://cloud.google.com/terms)), and [Modal](https://modal.com/legal/terms) for GPU compute.
+- **Voice cloning:** only clone a speaker's voice with their permission.
 
 ---
 
