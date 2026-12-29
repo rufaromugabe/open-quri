@@ -10,7 +10,7 @@
   "scripts": {
     "dev": "./scripts/dev.sh",
     "seed": "node scripts/seed-demo.mjs",
-    "dub": "uv run --project tools/lecture-pipeline quri-lecture-pipeline dub",
+    "dub": "uv run --project tools/lecture-pipeline --extra gpu quri-lecture-pipeline dub",
     "dev:mock": "pnpm --filter learning-app dev",
     "build": "pnpm --filter learning-app build",
     "test": "pnpm -r --if-present test:run",
