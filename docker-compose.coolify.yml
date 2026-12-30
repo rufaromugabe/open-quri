@@ -1,0 +1,26 @@
+# Coolify deployment of the OpenQuri demo with demo-api.
+# Course data lives only on the named volume quri-data mounted at /data.
+# The basic-auth password file is mounted by Coolify at /etc/nginx/htpasswd.
+services:
+  openquri:
+    build:
+      context: .
+      dockerfile: deploy/coolify/Dockerfile
+      args:
+        VITE_API_BASE_URL: "/"
+    expose:
+      - "80"
+    environment:
+      LECTURE_ALLOWLIST: ${LECTURE_ALLOWLIST:-}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-https://quri.paywat.co.zw}
+      CORS_ORIGINS: ${CORS_ORIGINS:-https://quri.paywat.co.zw}
+    volumes:
+      - quri-data:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1/ | grep -q 401"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+volumes:
+  quri-data:

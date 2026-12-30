@@ -32,6 +32,9 @@ jobs:
 
       - uses: ./.github/actions/setup-pnpm
 
+      - name: Test UTokyo slides download script
+        run: node --test scripts/fetch-utokyo-slides.test.mjs
+
       - name: Execute test suite with coverage
         run: pnpm --filter learning-app test:coverage
 

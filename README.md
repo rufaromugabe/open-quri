@@ -33,6 +33,20 @@ Without demo-api settings (no `uv`, API key, or materials index), `pnpm dev` sta
 
 Open http://localhost:5173/courses/openquri-demo/lectures/demo-lecture
 
+### UTokyo lecture from my demo video
+
+In the default mock mode, my fork also lists **UTokyo OCW: データマイニング入門 2018** next to the demo course. Open **Unit 1-4: データサイエンスとは (Data Science)** to find a link to the original video, which plays on UTokyo's site in Japanese. The course appears without downloading anything, and I didn't add it to courses served by demo-api.
+
+To open the Japanese slides inside the app, run this and reload the lecture page:
+
+```bash
+pnpm fetch:utokyo-slides
+```
+
+The command downloads the original PDF from UTokyo (1.1 MB) and checks it before saving it to a git-ignored folder. Running it again skips the download. Until you run it, the slides item links to UTokyo's page.
+
+Credit: [UTokyo Online Education, Introduction to Data Mining 2018](https://ch.u-tokyo.ac.jp/series/?id=pwtVla8GhGge), Prof. Junichiro Mori. The slides are licensed under [CC BY-NC-ND 4.0](https://creativecommons.org/licenses/by-nc-nd/4.0/). I don't include the slides or video in this repository, and that lecture is not covered by my code's Apache-2.0 licence.
+
 ### 2. What to test in the browser (5-minute walkthrough)
 
 1. **Open the recording.** Go to `OpenQuri Demo Course` and open the demo lecture. Its Course Material page lists the slides and the posted recording link `講義録画（Zoom）`. Click **Watch recording** on the **Lecture recording (multilingual)** card. You can also open http://localhost:5173/courses/openquri-demo/lectures/demo-lecture/recording directly.
@@ -135,11 +149,10 @@ OpenQuri closes it by using the lecture link that is already posted in the cours
 
 This fork adds a **locale-agnostic multilingual lecture-recording experience** inside OpenQuri's existing stack, driven directly by OpenQuri's locale master (`packages/contracts/locales/locales.json`: `ja`, `en`, `es`, `fr`, `ar` RTL, `hi`, plus any future locale):
 
-- **In-app split-screen lecture viewer (`apps/learning-app/src/features/lecture-recording/`):**
-  - A **Lecture recording** card on the lecture page opens a full-screen resizable split view (`/courses/:courseSlug/lectures/:lectureSlug/recording`).
-  - **Unified language switcher:** Lists all available locales with native labels from `locales.json`, defaults via Quri's fallback chain (`display_locale -> en -> sourceLocale`), preserves `currentTime` and play state across language switches, and includes a one-click button to compare with `sourceLocale`.
-  - **Bilingual transcript panel:** Highlights the active line via binary search, clicks to seek video and jump slides, displays a `Machine-translated` badge where applicable, provides one-click original text reveal (inline or per-line), supports cross-language search, and renders right-to-left (`dir="rtl"`) cleanly for Arabic (`ar`).
-  - **Slide-synced PDF pane:** Wraps `@quri/material-viewer`'s `PdfViewer` (`goToPage`), auto-follows playback via `slideTimeline`, supports switching slide languages independently, and adds a **Side-by-side** comparison mode (selected language + original `sourceLocale`).
+- **In-app lecture viewer (`apps/learning-app/src/features/lecture-recording/`):**
+  - A **Lecture recording** card on the lecture page opens a video and transcript view (`/courses/:courseSlug/lectures/:lectureSlug/recording`).
+  - **Display language:** The recording follows Quri's own display-language setting, and keeps the playback position and play state when that setting changes.
+  - **Bilingual transcript panel:** Highlights the active line via binary search, clicks to seek video and jump slides, displays a `Machine-translated` badge where applicable, provides one-click original text reveal (per line), supports cross-language search, and renders right-to-left (`dir="rtl"`) cleanly for Arabic (`ar`).
   - **Complete 6-language UI dictionary (O-3):** All 32 `recording_*` i18n keys are localized across `ja`, `en`, `es`, `fr`, `ar`, and `hi`.
 - **Locale-agnostic OpenAPI contract & `demo-api` support (M-3 & O-1):**
   - Added `GET /v1/courses/{course_slug}/lectures/{lecture_slug}/recording` to `packages/contracts/openapi/root.yaml` using locale-keyed maps (`media`, `slides.documents`, `lines[].text`) so adding a new language requires zero schema changes.
@@ -277,7 +290,7 @@ uv run --extra gpu modal deploy modal_app.py
 
 Keep `QURI_GPU_TOKEN` in your environment when running `pnpm dub`. The pipeline finds the deployed `quri-lecture-gpu` app through your Modal login (`~/.modal.toml` or `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET`). To use an existing compatible endpoint instead, set `QURI_GPU_ENDPOINT` to its URL and `QURI_GPU_TOKEN` to its worker key.
 
-**Gemini.** Set `GEMINI_API_KEY` (Google AI Studio). `QURI_GEMINI_MODEL` overrides the default `gemini-2.5-flash`. For a Vertex AI fallback, set `VERTEX_SA_JSON` to a service-account key or point `GOOGLE_APPLICATION_CREDENTIALS` at one. The fallback is used when `GEMINI_API_KEY` is absent or AI Studio returns 401, 402, 403 or 429. Optional settings are `GOOGLE_CLOUD_PROJECT`, `QURI_VERTEX_LOCATION` (default `global`), `QURI_VERTEX_MODEL`, and `QURI_TRANSLATE_BACKEND` (`auto`, `ai-studio` or `vertex`).
+**Gemini.** Set `GEMINI_API_KEY` (Google AI Studio). `QURI_GEMINI_MODEL` overrides the default `gemini-2.5-flash`. For a Vertex AI fallback, set `VERTEX_SA_JSON` to a service-account key or point `GOOGLE_APPLICATION_CREDENTIALS` at one. The fallback is used when `GEMINI_API_KEY` is absent or AI Studio returns 401, 402, 403 or 429. Optional settings are `GOOGLE_CLOUD_PROJECT`, `QURI_VERTEX_LOCATION` (default `global`), `QURI_VERTEX_MODEL` (default `gemini-3-flash-preview`), and `QURI_TRANSLATE_BACKEND` (`auto`, `ai-studio` or `vertex`).
 
 ### Pipeline architecture and cost for a 2-hour lecture
 
@@ -343,7 +356,7 @@ Or start from the link posted in Quri with `ingest-quri` (see above), then copy 
 | --- | --- | --- |
 | OpenAPI contract | `packages/contracts/openapi/schemas/recordings.yaml`, `root.yaml` | Added locale-agnostic `LectureRecording` schema & endpoint; regenerated TS + Python models |
 | Demo API | `apps/demo-api/src/presentation/rest/recordings.py` | Serves local `recording.json` + `/static/recordings/` with path-traversal protection |
-| Learning App | `apps/learning-app/src/features/lecture-recording/`, `RecordingPage.tsx`, `recording-screen.tsx` | Full-screen split recording viewer, 6-locale switcher, RTL transcript, side-by-side slides |
+| Learning App | `apps/learning-app/src/features/lecture-recording/`, `RecordingPage.tsx`, `recording-screen.tsx` | Recording viewer with video and transcript, 6-locale switcher, RTL transcript |
 | Mocks & i18n | `apps/learning-app/src/mocks/handlers/recordings.ts`, `src/i18n/locales/*.json` | 100% synthetic 6-locale Multimodal RAG demo lecture; 32 `recording_*` keys in all 6 languages |
 | Pipeline CLI | `tools/lecture-pipeline/` | End-to-end dubbing: Modal ASR, diarization, slide sync, Gemini translation, cloned-voice TTS, pacing and `recording.json` export |
 
