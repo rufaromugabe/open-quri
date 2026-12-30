@@ -9,6 +9,11 @@ from pathlib import Path
 from py_models import LectureRecording
 
 from .cache import cache_dir_for, digest_of, file_digest, read_json, write_json
+from .english_keep import (
+    describe_stretches,
+    find_kept_lines,
+    restore_spacing,
+)
 from .export import build_recording_bundle
 from .gpu.asr_engine import resolve_language
 from .gpu_client import GpuClient, GpuError, assert_sane_asr_result
@@ -177,6 +182,13 @@ def run_dub(job: DubJob, *, gpu: GpuClient | None = None) -> LectureRecording:
             cues = cues_from_asr(result, max_window_sec=job.max_window_sec)
         if not cues:
             raise GpuError("The transcript is empty.")
+        kept, kept_stretches = find_kept_lines(cues, job.source_locale)
+        print(describe_stretches(kept_stretches))
+        restored: dict[int, str] = {}
+        for i, flag in enumerate(kept):
+            if flag:
+                restored[i] = restore_spacing(cues[i].text)
+                cues[i].text = restored[i] or cues[i].text
 
         timeline, region, speaker = sync_slides(job, duration, work)
         pages = map_lines_to_slides(cues, timeline)
@@ -190,6 +202,11 @@ def run_dub(job: DubJob, *, gpu: GpuClient | None = None) -> LectureRecording:
                 translations[target] = translate_cues(
                     cues, target_locale=target, config=cfg, slide_pages=pages, slide_texts=texts
                 )
+
+        # English captions of kept lines say what was spoken, not a paraphrase.
+        if "en" in translations:
+            for i, text in restored.items():
+                translations["en"][i] = text
 
         media_urls = {job.source_locale: job.video.name}
         if voiced:
@@ -218,6 +235,8 @@ def run_dub(job: DubJob, *, gpu: GpuClient | None = None) -> LectureRecording:
                     duration=duration,
                     work=work,
                     dest=job.out / f"dubbed-{locale}.mp4",
+                    kept=kept,
+                    kept_stretches=kept_stretches,
                 )
                 if dest.is_file() and dest.stat().st_size > 0:
                     media_urls[locale] = dest.name
@@ -225,7 +244,7 @@ def run_dub(job: DubJob, *, gpu: GpuClient | None = None) -> LectureRecording:
         if owns and client is not None:
             client.close()
 
-    return build_recording_bundle(
+    bundle = build_recording_bundle(
         source_locale=job.source_locale,
         cues=cues,
         translations=translations,
@@ -237,3 +256,7 @@ def run_dub(job: DubJob, *, gpu: GpuClient | None = None) -> LectureRecording:
         slide_region=region,
         speaker_box=speaker,
     )
+    # The contract has no field for this, so the kept lines travel beside the bundle and
+    # are written into recording.json after export.
+    object.__setattr__(bundle, "_kept_english", [i for i, flag in enumerate(kept) if flag])
+    return bundle

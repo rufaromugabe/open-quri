@@ -66,6 +66,24 @@ uv run quri-lecture-pipeline ingest-quri \
 - With `--provider-mode gemini`, the video is downloaded and transcribed by the GPU app. `--vtt`
   is an explicit opt-in that skips ASR.
 
+## English speech stays original
+
+After transcription I check every line for speech that is already English. The check only
+looks at the transcript text. English speech in a Japanese lecture usually comes out in Latin
+letters without spaces, sometimes with fillers such as あの or えっと mixed in.
+
+When a long enough stretch is English, I do not voice those lines. In every dubbed language I
+put the speaker's original audio there, at the original time, with short fades at the joins and
+the level matched to the dub around it. English words inside a Japanese sentence, and single
+names or product names, are still dubbed with that sentence. If the source language itself uses
+Latin letters, I only keep a line when it is clearly English rather than Spanish, French or
+another language; when the text cannot decide, the line is dubbed as usual.
+
+For kept lines I restore the spaces in the source text, and the English captions use that text
+instead of a paraphrase. Other languages are translated as usual. Kept lines are marked with
+`keepOriginalAudio: true` in `recording.json`, and the run prints the kept stretches with their
+times so they can be checked.
+
 ## Development
 
 ```bash

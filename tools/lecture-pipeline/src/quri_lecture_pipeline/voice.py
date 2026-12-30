@@ -5,11 +5,14 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+import numpy as np
+
 from . import voice_refs
 from .cache import digest_of, file_digest, read_json, write_json
 from .gpu.tts_engine import TTS_LANGUAGES
 from .gpu_client import GpuClient
 from .media import mux_dub
+from .original_audio import insert_original, plan_spans, read_wav
 from .pacing import effective_slots, stitch
 from .speech import spoken_for_voice
 from .vtt import TimedCue
@@ -128,8 +131,13 @@ def dub_locale(
     duration: float,
     work: Path,
     dest: Path,
+    kept: list[bool] | None = None,
+    kept_stretches: list | None = None,
 ) -> Path:
     spec = build_spec(cues, texts, locale, speakers, duration)
+    if kept:
+        # Lines already spoken in English are not voiced; the original audio goes there.
+        spec["lines"] = [ln for ln in spec["lines"] if not kept[ln["idx"]]]
     if not spec["lines"]:
         raise RuntimeError(f"No {locale} lines to voice.")
     refs = {s["key"]: ref_dir / s["file"] for s in speakers if s.get("file")}
@@ -158,6 +166,13 @@ def dub_locale(
     lines = [{**row, "max_slot": slot} for row, slot in zip(rows, slots, strict=True)]
     pcm = work / f"dub-{locale}.pcm"
     placed = stitch(lines, lambda idx: takes / f"{idx:04d}.wav", source_wav, duration, pcm)
+    if kept and kept_stretches:
+        dub = np.fromfile(pcm, dtype=np.int16).astype(np.float32) / 32768.0
+        original = read_wav(source_wav)
+        spans = plan_spans(rows, kept_stretches, placed, original, dub)
+        dub, report = insert_original(dub, original, spans)
+        (np.clip(dub, -1.0, 32767 / 32768) * 32768.0).astype(np.int16).tofile(pcm)
+        write_json(work / f"kept-english-{locale}.json", report)
     write_json(work / f"placement-{locale}.json", placed)
     drift = max((p["drift"] for p in placed), default=0.0)
     print(f"  placed {locale} lines (max drift {drift:.1f}s)", file=sys.stderr)

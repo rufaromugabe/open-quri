@@ -9,6 +9,7 @@ import shutil
 import sys
 from pathlib import Path
 
+from .english_keep import mark_kept_lines
 from .export import build_recording_bundle, export_recording_bundle
 from .layout import detect_layout
 from .quri_source import (
@@ -596,6 +597,7 @@ def ingest_quri(argv: list[str], *, http_client=None, zoom_client=None) -> int:
             print(f"Error: {exc}", file=sys.stderr)
             return 1
         out_file = export_recording_bundle(bundle, args.out)
+        mark_kept_lines(out_file, getattr(bundle, "_kept_english", None))
         _write_sources(args, sources, slide_docs)
         print(f"Exported {len(bundle.lines)} lines across {bundle.availableLocales} -> {out_file}")
         print(f"Media tracks: {', '.join(bundle.media)}")
