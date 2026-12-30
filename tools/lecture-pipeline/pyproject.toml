@@ -20,6 +20,9 @@ dev = [
 gpu = [
     "modal>=1.0.0",
 ]
+sounds = [
+    "onnxruntime>=1.17",
+]
 
 [project.scripts]
 quri-lecture-pipeline = "quri_lecture_pipeline.cli:main"

@@ -14,6 +14,7 @@ from .gpu_client import GpuClient
 from .media import mux_dub
 from .original_audio import insert_original, plan_spans, read_wav
 from .pacing import effective_slots, stitch
+from .sound_restore import restore_sounds, speech_match_gain_db
 from .speech import spoken_for_voice
 from .vtt import TimedCue
 
@@ -133,6 +134,7 @@ def dub_locale(
     dest: Path,
     kept: list[bool] | None = None,
     kept_stretches: list | None = None,
+    sounds: list[tuple[float, float]] | None = None,
 ) -> Path:
     spec = build_spec(cues, texts, locale, speakers, duration)
     if kept:
@@ -166,6 +168,7 @@ def dub_locale(
     lines = [{**row, "max_slot": slot} for row, slot in zip(rows, slots, strict=True)]
     pcm = work / f"dub-{locale}.pcm"
     placed = stitch(lines, lambda idx: takes / f"{idx:04d}.wav", source_wav, duration, pcm)
+    spans = []
     if kept and kept_stretches:
         dub = np.fromfile(pcm, dtype=np.int16).astype(np.float32) / 32768.0
         original = read_wav(source_wav)
@@ -173,6 +176,20 @@ def dub_locale(
         dub, report = insert_original(dub, original, spans)
         (np.clip(dub, -1.0, 32767 / 32768) * 32768.0).astype(np.int16).tofile(pcm)
         write_json(work / f"kept-english-{locale}.json", report)
+    if sounds:
+        # Original non-speech sounds go back where the dubbed voice is silent too.
+        dub = np.fromfile(pcm, dtype=np.int16).astype(np.float32) / 32768.0
+        original = read_wav(source_wav)
+        if spans:
+            # Kept English already plays the original; leave those stretches alone.
+            sounds = [
+                (a, b) for a, b in sounds if not any(a < k.end and b > k.start for k in spans)
+            ]
+        dub, sound_report = restore_sounds(
+            dub, original, sounds, gain_db=speech_match_gain_db(original, dub)
+        )
+        (np.clip(dub, -1.0, 32767 / 32768) * 32768.0).astype(np.int16).tofile(pcm)
+        write_json(work / f"restored-sounds-{locale}.json", sound_report)
     write_json(work / f"placement-{locale}.json", placed)
     drift = max((p["drift"] for p in placed), default=0.0)
     print(f"  placed {locale} lines (max drift {drift:.1f}s)", file=sys.stderr)

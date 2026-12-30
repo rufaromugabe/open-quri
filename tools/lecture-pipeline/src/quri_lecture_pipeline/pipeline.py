@@ -23,6 +23,7 @@ from .media import extract_wav, probe_duration, write_m4a
 from .segment import cues_from_asr
 from .slide_sync import SlideSyncError, build_slide_timeline, slide_sync_available, slide_texts
 from .slides import SlideSegment, map_lines_to_slides
+from .sound_restore import detect_for_pipeline
 from .translate import TranslationConfig, translate_cues
 from .voice import can_voice, dub_locale, select_references
 from .vtt import parse_vtt, split_long_cues
@@ -222,6 +223,8 @@ def run_dub(job: DubJob, *, gpu: GpuClient | None = None) -> LectureRecording:
                 )
             ref_dir = work / "voice-refs"
             speakers = select_references(cues, turns, source_wav, ref_dir)
+            # Music, demo sounds and applause where nobody speaks, found once for all dubs.
+            sounds = detect_for_pipeline(source_wav)
             for locale in voiced:
                 dest = dub_locale(
                     client,
@@ -238,6 +241,7 @@ def run_dub(job: DubJob, *, gpu: GpuClient | None = None) -> LectureRecording:
                     dest=job.out / f"dubbed-{locale}.mp4",
                     kept=kept,
                     kept_stretches=kept_stretches,
+                    sounds=sounds,
                 )
                 if dest.is_file() and dest.stat().st_size > 0:
                     media_urls[locale] = dest.name

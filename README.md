@@ -393,6 +393,7 @@ Because dubbed audio, translated transcripts, and slide-synced video are **gener
 | [IndexTTS-2.5](https://github.com/index-tts/index-tts) (IndexTTS-2 family) | Voice cloning | bilibili Model Use License Agreement | **Restricted.** See below |
 | [Silero VAD](https://github.com/snakers4/silero-vad) | Voice activity detection | MIT | |
 | Transformers, Accelerate, huggingface_hub, ONNX Runtime, FastAPI | Model runtime and GPU API | Apache-2.0 / MIT | |
+| [YAMNet](https://github.com/tensorflow/models/tree/master/research/audioset/yamnet) (ONNX conversion by [mydubber-org/yamnet-onnx](https://huggingface.co/mydubber-org/yamnet-onnx)) | Sound event labels for restoring original non-speech sounds (optional `sounds` extra) | Apache-2.0 | Downloaded at run time |
 | PyTorch, torchaudio | Model runtime | BSD-3-Clause / BSD-2-Clause | |
 
 - **IndexTTS license restrictions:** organizations with more than 100 million monthly active users or more than RMB 1 billion in annual revenue need a separate license from bilibili. The model and its outputs may not be used to improve other AI models except IndexTTS derivatives or non-commercial models. Downstream recipients must be bound by the same terms, and high-risk uses such as medical, military or automated decision-making are prohibited. Model outputs count as derivative works under that agreement.

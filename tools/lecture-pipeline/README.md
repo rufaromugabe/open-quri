@@ -92,3 +92,26 @@ uv run --extra dev pytest -q
 uv run --extra dev ruff check .
 uv run --extra dev ruff format --check .
 ```
+
+## Original sounds without speech
+
+Dubs are silent between the dubbed lines, so music, a jingle, a sound from a video or demo,
+or applause in the original is lost. I look for those sounds in the original recording and put
+them back in every dub at the same time.
+
+A candidate is a stretch where Silero VAD hears no speech (padded at both edges) and the level
+is clearly above the recording's own noise floor, for at least 1 second. YAMNet then labels it.
+I keep only clear music, jingles, sound or demo effects and applause. Typing, clicks, coughs,
+breathing, laughter, hum, static, room noise, notification sounds, singing or any voice, and
+anything uncertain are left out. Voices are never separated from mixed audio, so a sound with
+speech over it is not restored.
+
+In the dub a sound only plays where the dubbed voice is also silent. If a dubbed line runs into
+it, the sound is trimmed and faded. It gets short fades, the level of the original relative to
+the speech, and never overlaps a kept English stretch. The run prints the restored sounds with
+their times and kind.
+
+This step is optional. Install it with `uv sync --extra sounds` (ONNX Runtime, MIT). Without it
+the run prints `Original sounds: skipped, ...` and dubs as before. The model weights are
+downloaded on first use into `~/.cache/quri-lecture-pipeline/models` (or `$QURI_MODEL_CACHE`)
+and checked by SHA-256.
