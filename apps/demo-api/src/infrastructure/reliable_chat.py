@@ -103,7 +103,7 @@ class ReliableChatEngine:
                 last_error = exc
                 if not is_temporary(exc) or attempt >= self._max_attempts:
                     break
-                delay = min(3.0 * (2 ** (attempt - 1)), 12.0)
+                delay = min(1.0 * (2 ** (attempt - 1)), 4.0)
                 if time.monotonic() - started + delay > self._max_wait_s:
                     break
                 logger.warning(

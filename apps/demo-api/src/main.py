@@ -209,6 +209,15 @@ def create_app(
         if llm_provider is None:
             llm_provider = startup_provider or create_llm_provider(settings)
         model = llm_provider.create_chat_model(settings.answer_agent_model_name)
+        backup_name = settings.chat_backup_model_name.strip()
+        if (
+            backup_name
+            and backup_name != settings.answer_agent_model_name
+            and settings.llm_provider in ("vertex", "gemini")
+        ):
+            from src.infrastructure.model_fallback import BackupModel
+
+            model = BackupModel(model, llm_provider.create_chat_model(backup_name))
         embedder = llm_provider.create_embedder()
         # IndexEmbeddingModelMismatchError を伝播（違うモデルの埋め込みでは検索が的外れになる）
         ensure_index_embedding_model(_index_conn, embedder.model)

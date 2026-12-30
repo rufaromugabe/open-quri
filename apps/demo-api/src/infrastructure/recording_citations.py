@@ -17,7 +17,11 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass, replace
 from urllib.parse import quote
 
-from quri_chat_core.application.chat_engine_event import ChatEngineEvent, TextDelta
+from quri_chat_core.application.chat_engine_event import (
+    ChatEngineEvent,
+    TextDelta,
+    ToolOutputAvailable,
+)
 from quri_chat_core.domain.entities.message import Message
 from quri_chat_core.domain.value_objects.resolved_scope import ResolvedScope
 from quri_chat_core.domain.value_objects.source_document import SourceDocument
@@ -276,6 +280,8 @@ def rewrite_recording_citation(
     lines = passage_lines(conn, str(row[0]))
     line = choose_line(lines, answer=answer, question=question)
     line = refine_line(lines, line, answer=answer, question=question)
+    line = prefer_named_term(lines, line, question)
+    line = prefer_following_step(lines, line, question=question, answer=answer)
     if line is None:
         return doc
     # Validate against the stored transcript: the time must be a stored line start.
@@ -296,6 +302,143 @@ def rewrite_recording_citation(
         source_uri=recording_link(public_base_url, course, lecture, line.start),
         page_number=None,
     )
+
+
+_KANJI_RE = re.compile(r"[\u3400-\u9fff\uf900-\ufaff]")
+_KATAKANA_RE = re.compile(r"[\u30a0-\u30ff]")
+
+
+def _content_features(text: str) -> set[str]:
+    """Features that carry topic words, leaving out Japanese grammar fragments.
+
+    Character bigrams such as して or ます appear in almost every Japanese sentence, so a
+    passage about something else can look related. Keep Latin words, and bigrams that
+    contain kanji or katakana.
+    """
+    kept: set[str] = set()
+    for feature in _features(text):
+        if feature.isascii() or _KANJI_RE.search(feature) or _KATAKANA_RE.search(feature):
+            kept.add(_prefix(feature))
+    return kept
+
+
+def _question_terms(question: str) -> list[str]:
+    """Acronyms and Latin terms named in the question, such as EDA."""
+    terms = re.findall(r"\(([A-Za-z][A-Za-z0-9]{1,8})\)", question)
+    terms += re.findall(r"\b[A-Z]{2,8}\b", question)
+    return list(dict.fromkeys(t.lower() for t in terms))
+
+
+def _line_has_term(line: TranscriptLine, terms: list[str]) -> bool:
+    for term in terms:
+        for text in line.texts.values():
+            if re.search(rf"\b{re.escape(term)}\b", text.lower()):
+                return True
+    return False
+
+
+_AFTER_RE = re.compile(
+    r"\bafter\b|\bfollows\b|\bfollowing\b|次に|の後|あと|después|despues|siguiente",
+    re.I,
+)
+
+
+def prefer_named_term(
+    lines: list[TranscriptLine], chosen: TranscriptLine | None, question: str
+) -> TranscriptLine | None:
+    """If the question names a term such as EDA, prefer the line that states that term."""
+    if chosen is None:
+        return chosen
+    terms = _question_terms(question)
+    if not terms or _line_has_term(chosen, terms):
+        return chosen
+    for line in lines:
+        if _line_has_term(line, terms):
+            return line
+    return chosen
+
+
+def _best_span(line: TranscriptLine, spans: list[str]) -> str | None:
+    best = 0.0
+    which: str | None = None
+    for span in spans:
+        score, matched = _span_match(line, [span])
+        if score > best:
+            best = score
+            which = matched if score >= 0.8 else None
+    return which
+
+
+def prefer_following_step(
+    lines: list[TranscriptLine],
+    chosen: TranscriptLine | None,
+    *,
+    question: str,
+    answer: str,
+) -> TranscriptLine | None:
+    """For 'what comes after X', move from the line that states X to the next step."""
+    if chosen is None or not _AFTER_RE.search(question):
+        return chosen
+    spans = emphasized_spans(answer)
+    if not spans:
+        return chosen
+    try:
+        index = lines.index(chosen)
+    except ValueError:
+        return chosen
+    if index + 1 >= len(lines):
+        return chosen
+    nxt = lines[index + 1]
+    chosen_span = _best_span(chosen, spans)
+    next_span = _best_span(nxt, spans)
+    if next_span is None or chosen_span is None or next_span == chosen_span:
+        return chosen
+    question_feats = _content_features(question)
+    chosen_q = len(_content_features(chosen_span) & question_feats)
+    next_q = len(_content_features(next_span) & question_feats)
+    if chosen_q > next_q:
+        return nxt
+    return chosen
+
+
+def line_states_claim(line: TranscriptLine, answer: str) -> bool:
+    return _span_match(line, emphasized_spans(answer))[0] >= 0.8
+
+
+_NOT_COVERED_RE = re.compile(
+    r"no mention|not mention|does not cover|doesn't cover|not covered|do not mention|"
+    r"no mencion|no se mencion|no hace una menci|no habla|no se discute|"
+    r"言及して|触れてい|説明していません|記載はあり|扱ってい|含まれてい",
+    re.I,
+)
+
+
+def answer_says_not_covered(answer: str) -> bool:
+    return bool(_NOT_COVERED_RE.search(answer))
+
+
+_RECORDING_HEADER_RE = re.compile(r"\[Lecture recording transcript:[^\]]*\]")
+_LINE_TIME_RE = re.compile(r"^\[(\d+):(\d{2})(?::(\d{2}))?\]", re.M)
+
+
+def recording_starts_in_tool_output(text: str) -> list[float]:
+    """Start times of transcript lines inside recording passages of a search result."""
+    starts: list[float] = []
+    headers = list(_RECORDING_HEADER_RE.finditer(text))
+    for i, header in enumerate(headers):
+        end = headers[i + 1].start() if i + 1 < len(headers) else len(text)
+        chunk = text[header.end() : end]
+        # Stop at the next source marker so a following material is not included.
+        cut = chunk.find("[quri:source:")
+        if cut != -1:
+            chunk = chunk[:cut]
+        for match in _LINE_TIME_RE.finditer(chunk):
+            a, b, c = match.groups()
+            if c is None:
+                starts.append(int(a) * 60 + int(b))
+            else:
+                starts.append(int(a) * 3600 + int(b) * 60 + int(c))
+    return starts
 
 
 def _lines_for_citation(conn: sqlite3.Connection, doc: SourceDocument) -> list[TranscriptLine]:
@@ -348,6 +491,8 @@ class RecordingCitationEngine:
         answer: list[str] = []
         pending: list[SourceDocument] = []
         held: list[SourceDocument] = []
+        tool_texts: list[str] = []
+        emitted: list[SourceDocument] = []
         async for event in self._inner.stream_response(  # type: ignore[attr-defined]
             message, history, resolved_scope
         ):
@@ -356,15 +501,47 @@ class RecordingCitationEngine:
                 yield event
             elif isinstance(event, SourceDocument):
                 pending.append(event)
+            elif isinstance(event, ToolOutputAvailable):
+                result = event.output.get("result")
+                if isinstance(result, str):
+                    tool_texts.append(result)
+                yield event
             else:
                 held.extend(pending)
                 pending = []
-                for doc in self._finish(held, "".join(answer), message):
+                batch = self._finish(held, "".join(answer), message)
+                if answer_says_not_covered("".join(answer)):
+                    batch = [
+                        doc
+                        for doc in batch
+                        if not (
+                            doc.media_type == RECORDING_MEDIA_TYPE and doc.document_type == "link"
+                        )
+                    ]
+                for doc in batch:
+                    emitted.append(doc)
                     yield doc
                 held = []
                 yield event
         held.extend(pending)
-        for doc in self._finish(held, "".join(answer), message):
+        finished = self._finish(held, "".join(answer), message)
+        text = "".join(answer)
+        has_recording = any(
+            doc.media_type == RECORDING_MEDIA_TYPE and doc.document_type == "link"
+            for doc in [*emitted, *finished]
+        )
+        if not has_recording:
+            finished = [
+                *finished,
+                *self._recover(tool_texts, text, message, resolved_scope),
+            ]
+        if answer_says_not_covered(text):
+            finished = [
+                doc
+                for doc in finished
+                if not (doc.media_type == RECORDING_MEDIA_TYPE and doc.document_type == "link")
+            ]
+        for doc in finished:
             yield doc
 
     def _finish(
@@ -379,10 +556,111 @@ class RecordingCitationEngine:
         if len(recording) < 2:
             return rewritten
         supported = [doc for doc in recording if self._passage_supports(doc, answer, question)]
-        if not supported or len(supported) == len(recording):
+        if supported and len(supported) != len(recording):
+            drop = {id(doc) for doc in recording if doc not in supported}
+            rewritten = [doc for doc in rewritten if id(doc) not in drop]
+            recording = [doc for doc in recording if doc in supported]
+        return self._drop_lines_off_the_claim(rewritten, recording, answer)
+
+    def _drop_lines_off_the_claim(
+        self,
+        rewritten: list[SourceDocument],
+        recording: list[SourceDocument],
+        answer: str,
+    ) -> list[SourceDocument]:
+        """Drop a recording link whose line misses the highlighted claim, if another hits it."""
+        if len(recording) < 2 or not emphasized_spans(answer):
             return rewritten
-        drop = {id(doc) for doc in recording if doc not in supported}
+        stating = [doc for doc in recording if self._line_states_claim(doc, answer)]
+        if not stating or len(stating) == len(recording):
+            return rewritten
+        drop = {id(doc) for doc in recording if doc not in stating}
         return [doc for doc in rewritten if id(doc) not in drop]
+
+    def _line_states_claim(self, doc: SourceDocument, answer: str) -> bool:
+        line = self._cited_line(doc)
+        if line is None:
+            return True
+        return line_states_claim(line, answer)
+
+    def _cited_line(self, doc: SourceDocument) -> TranscriptLine | None:
+        url = doc.source_uri or ""
+        if "/recording?t=" not in url:
+            return None
+        try:
+            seconds = float(url.rsplit("t=", 1)[1])
+            lines = _lines_for_citation(self._conn, doc)
+        except (ValueError, sqlite3.DatabaseError):
+            return None
+        for line in lines:
+            if abs(line.start - seconds) < 0.05:
+                return line
+        return None
+
+    def _recover(
+        self,
+        tool_texts: list[str],
+        answer: str,
+        question: str,
+        scope: ResolvedScope | None,
+    ) -> list[SourceDocument]:
+        """When the model declared no sources, cite retrieved recording passages that fit."""
+        if not tool_texts or not answer.strip() or answer_says_not_covered(answer):
+            return []
+        if scope is None or not scope.lecture_slug:
+            return []
+        try:
+            if not recording_tables_exist(self._conn):
+                return []
+        except sqlite3.DatabaseError:
+            return []
+        starts: list[float] = []
+        for text in tool_texts:
+            starts.extend(recording_starts_in_tool_output(text))
+        if not starts:
+            return []
+        blocks: dict[str, tuple[str, str, str]] = {}
+        for start in starts:
+            row = self._conn.execute(
+                "SELECT b.id, b.material_id, b.content, m.label FROM recording_lines l "
+                "JOIN recording_blocks b ON b.id = l.block_id "
+                "JOIN recording_materials m ON m.id = b.material_id "
+                "WHERE m.course_slug = ? AND m.lecture_slug = ? AND abs(l.start - ?) < 0.6 LIMIT 1",
+                (scope.course_slug, scope.lecture_slug, start),
+            ).fetchone()
+            if row is not None:
+                blocks[str(row[0])] = (str(row[1]), str(row[2]), str(row[3]))
+        question_feats = _content_features(question)
+        scored: list[tuple[int, SourceDocument]] = []
+        from uuid import UUID
+
+        for block_id, (material_id, content, label) in blocks.items():
+            lines = passage_lines(self._conn, block_id)
+            passage_feats: set[str] = set()
+            for line in lines:
+                passage_feats |= _content_features(" ".join(line.texts.values()))
+            overlap = len(passage_feats & question_feats)
+            if overlap < 2:
+                continue
+            try:
+                mid = UUID(material_id)
+            except ValueError:
+                continue
+            doc = SourceDocument(
+                source_type="material",
+                media_type="text/plain",
+                title=label,
+                excerpt=content,
+                material_id=mid,
+                source_uri=f"{RECORDING_URI_PREFIX}{scope.course_slug}/{scope.lecture_slug}",
+            )
+            rewritten = self._rewrite(doc, answer, question)
+            if rewritten.media_type != RECORDING_MEDIA_TYPE:
+                continue
+            scored.append((overlap, rewritten))
+        scored.sort(key=lambda item: item[0], reverse=True)
+        chosen = [doc for _, doc in scored[:3]]
+        return self._finish(chosen, answer, question) if chosen else []
 
     def _passage_supports(self, doc: SourceDocument, answer: str, question: str) -> bool:
         try:

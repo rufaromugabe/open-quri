@@ -22,6 +22,8 @@ class AgentSettings(BaseSettings):
     # Index lecture recording transcripts with times when the server starts
     recording_index_on_startup: bool = True
     answer_agent_model_name: str = ""
+    # Used for one model call when the main model returns 429/5xx or an empty reply.
+    chat_backup_model_name: str = "gemini-3.5-flash"
     index_db_path: str = "data/index.sqlite"
     chat_db_path: str = "data/chat.sqlite"
     materials_dir: str = "data/materials"
