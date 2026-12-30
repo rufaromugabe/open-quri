@@ -67,8 +67,8 @@ class ReliableChatEngine:
         self,
         inner: object,
         *,
-        max_attempts: int = 3,
-        max_wait_s: float = 20.0,
+        max_attempts: int = 4,
+        max_wait_s: float = 45.0,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ):
         self._inner = inner
@@ -98,7 +98,7 @@ class ReliableChatEngine:
                 last_error = exc
                 if not is_temporary(exc) or attempt >= self._max_attempts:
                     break
-                delay = min(2.0 ** (attempt - 1), 4.0)
+                delay = min(3.0 * (2 ** (attempt - 1)), 12.0)
                 if time.monotonic() - started + delay > self._max_wait_s:
                     break
                 logger.warning(
