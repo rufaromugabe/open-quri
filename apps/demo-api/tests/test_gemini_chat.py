@@ -189,7 +189,7 @@ class TestGeminiChat:
     async def test_無料枠のレート制限に達すると応答を生成できなかったエラーになる(
         self, gemini_index_conn: sqlite3.Connection, tmp_path: Path
     ) -> None:
-        api = FakeGeminiApi([_RATE_LIMITED, _RATE_LIMITED, _RATE_LIMITED])
+        api = FakeGeminiApi([_RATE_LIMITED, _RATE_LIMITED, _RATE_LIMITED, _RATE_LIMITED])
 
         events = await _post_chat(api, gemini_index_conn, tmp_path, "パーセプトロンとは？")
 

@@ -243,7 +243,9 @@ def create_app(
                 "Each line in them starts with its time in the recording, like [28:12]. "
                 "When a recording passage supports the answer, include its source reference "
                 "in used_source_refs, just like a material. The app turns it into a link "
-                "to that moment in the recording. Do not write timestamps in the answer text."
+                "to that moment in the recording. Do not write timestamps in the answer text. "
+                "If the searches do not find the topic, say that the lecture does not cover it "
+                "and stop searching. Do not keep searching for the same missing topic."
             ),
         )
         chat_engine = RecordingCitationEngine(

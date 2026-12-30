@@ -13,7 +13,12 @@ import logging
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 
-from pydantic_ai.exceptions import ModelAPIError, ModelHTTPError, UnexpectedModelBehavior
+from pydantic_ai.exceptions import (
+    ModelAPIError,
+    ModelHTTPError,
+    UnexpectedModelBehavior,
+    UsageLimitExceeded,
+)
 from quri_chat_core.application.chat_engine_event import ChatEngineEvent, TextDelta
 from quri_chat_core.domain.entities.message import Message
 from quri_chat_core.domain.value_objects.resolved_scope import ResolvedScope
@@ -114,6 +119,13 @@ class ReliableChatEngine:
             for event in _dedupe_events(buffered):
                 yield event
             return
+        if isinstance(last_error, UsageLimitExceeded):
+            # The UI shows its own "could not generate, try again" text for this code.
+            raise ModelHTTPError(
+                status_code=502,
+                model_name="chat",
+                body={"error": "answer could not be completed"},
+            ) from last_error
         logger.warning(
             "chat answer failed after retries: %s",
             type(last_error).__name__ if last_error else "unknown",
