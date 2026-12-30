@@ -20,6 +20,10 @@ from src.config import AgentSettings, LlmProviderName
 from src.infrastructure.catalog_query_service import CatalogQueryService
 from src.infrastructure.chat_db import init_chat_db
 from src.infrastructure.index_db import connect_index, ensure_index_embedding_model
+from src.infrastructure.lecture_allowlist import (
+    LectureAllowlistMiddleware,
+    apply_lecture_allowlist,
+)
 from src.infrastructure.llm_provider import LlmProvider, create_llm_provider
 from src.infrastructure.repositories.thread_repository import SqliteThreadRepository
 from src.infrastructure.retrieval.sqlite_retriever import (
@@ -103,6 +107,8 @@ def create_app(
     else:
         _index_conn = connect_index(Path(settings.index_db_path))  # IndexNotFoundError を伝播
 
+    lecture_limit = apply_lecture_allowlist(_index_conn, settings.lecture_allowlist)
+
     # チャット DB 初期化
     chat_conn = init_chat_db(Path(settings.chat_db_path))
 
@@ -173,6 +179,9 @@ def create_app(
         allowed_hosts.add(public_host)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=sorted(allowed_hosts))
 
+    if lecture_limit is not None:
+        app.add_middleware(LectureAllowlistMiddleware, limit=lecture_limit)
+
     # CORS 設定
     cors_origins = [o.strip() for o in settings.cors_origins.split(",") if o.strip()]
     app.add_middleware(
@@ -201,6 +210,7 @@ def create_app(
         )
 
     # アプリ状態への格納
+    app.state.lecture_limit = lecture_limit
     app.state.thread_repo = thread_repo
     app.state.catalog_service = catalog_service
     app.state.chat_use_case = use_case

@@ -6,7 +6,7 @@ matsuolab/quri の presentation/streaming/chat.py から認可チェック・cou
 from collections.abc import AsyncIterator
 from uuid import uuid4
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Request, status
 from py_models import (
     ChatRequest,
     ContextReference1,
@@ -75,6 +75,7 @@ async def stream_chat(
     request: ChatRequest,
     use_case: ChatUseCaseDep,
     thread_repo: ThreadRepoDep,
+    http_request: Request,
 ) -> StreamingResponse:
     """チャットストリーミングを実行する（SSE）"""
     domain_scope = _contract_scope_to_domain(request.scope.root if request.scope else None)
@@ -132,6 +133,15 @@ async def stream_chat(
         resolved_scope = await use_case.resolve_scope(scope_to_resolve)
     except ScopeResolutionError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)) from e
+
+    limit = getattr(http_request.app.state, "lecture_limit", None)
+    if limit is not None:
+        for ref in domain_references:
+            if (
+                isinstance(ref, MaterialReference)
+                and str(ref.material_id) in limit.hidden_materials
+            ):
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
 
     input_data = ChatInput(
         user_sub=SINGLE_USER,

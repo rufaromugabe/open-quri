@@ -21,6 +21,9 @@ class AgentSettings(BaseSettings):
     recordings_dir: str = "data/recordings"
     public_base_url: str = "http://localhost:8001"
     cors_origins: str = "http://localhost:5173"
+    # Restrict courses to selected lectures without changing the index:
+    # course:lecture-a,lecture-b;other-course:lecture-c. Course-wide 'common' materials stay.
+    lecture_allowlist: str = ""
     # 1 にすると、質問ごとに回答までの流れをターミナルと quri_trace_file（JSONL）に書き出す
     quri_trace: bool = False
     quri_trace_file: str = "data/traces.jsonl"

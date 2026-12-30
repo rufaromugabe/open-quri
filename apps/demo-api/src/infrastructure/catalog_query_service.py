@@ -36,6 +36,15 @@ def _file_type_from_name(file_name: str) -> FileType | None:
     return None
 
 
+def _columns(conn: sqlite3.Connection, table: str) -> set[str]:
+    """Optional catalog columns (dates, link type, thumbnails) may be absent in older indexes."""
+    return {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+
+
+def _opt(row: sqlite3.Row, name: str):
+    return row[name] if name in row.keys() else None
+
+
 class CatalogQueryService:
     """index.sqlite からカタログ情報（コース・講義・教材）を読み取るサービス。
 
@@ -46,6 +55,25 @@ class CatalogQueryService:
     def __init__(self, conn: sqlite3.Connection, *, public_base_url: str):
         self._conn = conn
         self._public_base_url = public_base_url.rstrip("/")
+        self._course_cols = _columns(conn, "courses")
+        self._lecture_cols = _columns(conn, "lectures")
+        self._material_cols = _columns(conn, "materials")
+
+    def _col(self, cols: set[str], name: str, alias: str = "") -> str:
+        prefix = f"{alias}." if alias else ""
+        return f"{prefix}{name}" if name in cols else f"NULL AS {name}"
+
+    def _listed_filter(self, alias: str = "") -> str:
+        # lectures.listed = 0 hides grouping rows (e.g. course-wide materials) from schedules.
+        if "listed" not in self._lecture_cols:
+            return ""
+        prefix = f"{alias}." if alias else ""
+        return f" AND {prefix}listed != 0"
+
+    def _parse_dt(self, value):
+        if not value:
+            return None
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
 
     def _content_url(self, file_name: str) -> str:
         """教材の静的コンテンツ URL を生成する"""
@@ -98,21 +126,27 @@ class CatalogQueryService:
 
     def _get_courses_sync(self) -> list[CourseWithLectures]:
         courses = self._conn.execute(
-            "SELECT slug, title FROM courses ORDER BY position ASC"
+            f"SELECT slug, title, {self._col(self._course_cols, 'start_date')} "
+            "FROM courses ORDER BY position ASC"
         ).fetchall()
         result: list[CourseWithLectures] = []
         for c in courses:
             lectures = self._conn.execute(
-                "SELECT slug, title FROM lectures WHERE course_slug = ? ORDER BY position ASC",
+                f"SELECT slug, title, {self._col(self._lecture_cols, 'scheduled_at')} "
+                f"FROM lectures WHERE course_slug = ?{self._listed_filter()} ORDER BY position ASC",
                 (c["slug"],),
             ).fetchall()
             result.append(
                 CourseWithLectures(
                     slug=c["slug"],
                     title=c["title"],
-                    start_date=None,
+                    start_date=c["start_date"],
                     lectures=[
-                        LectureListItem(slug=lec["slug"], title=lec["title"], scheduled_at=None)
+                        LectureListItem(
+                            slug=lec["slug"],
+                            title=lec["title"],
+                            scheduled_at=self._parse_dt(lec["scheduled_at"]),
+                        )
                         for lec in lectures
                     ],
                 )
@@ -121,14 +155,16 @@ class CatalogQueryService:
 
     def _get_course_sync(self, slug: str) -> CourseDetail | None:
         row = self._conn.execute(
-            "SELECT slug, title FROM courses WHERE slug = ?", (slug,)
+            f"SELECT slug, title, {self._col(self._course_cols, 'start_date')} "
+            "FROM courses WHERE slug = ?",
+            (slug,),
         ).fetchone()
         if row is None:
             return None
         return CourseDetail(
             slug=row["slug"],
             title=row["title"],
-            start_date=None,
+            start_date=row["start_date"],
             # リファレンス実装の agent は講師への質問機能を持たないため常に無効。
             instructor_question_enabled=False,
             # リファレンス実装はクイズ出題機能を持たない（quiz API は 422 スタブ）ため常に無効。
@@ -142,14 +178,21 @@ class CatalogQueryService:
         ).fetchone():
             return None
         rows = self._conn.execute(
-            "SELECT slug, title FROM lectures WHERE course_slug = ? ORDER BY position ASC",
+            f"SELECT slug, title, {self._col(self._lecture_cols, 'scheduled_at')} "
+            f"FROM lectures WHERE course_slug = ?{self._listed_filter()} ORDER BY position ASC",
             (course_slug,),
         ).fetchall()
-        return [LectureListItem(slug=r["slug"], title=r["title"], scheduled_at=None) for r in rows]
+        return [
+            LectureListItem(
+                slug=r["slug"], title=r["title"], scheduled_at=self._parse_dt(r["scheduled_at"])
+            )
+            for r in rows
+        ]
 
     def _get_lecture_sync(self, course_slug: str, lecture_slug: str) -> LectureDetail | None:
         row = self._conn.execute(
-            "SELECT slug, title FROM lectures WHERE course_slug = ? AND slug = ?",
+            f"SELECT slug, title, {self._col(self._lecture_cols, 'scheduled_at')} "
+            "FROM lectures WHERE course_slug = ? AND slug = ?",
             (course_slug, lecture_slug),
         ).fetchone()
         if row is None:
@@ -157,30 +200,66 @@ class CatalogQueryService:
         return LectureDetail(
             slug=row["slug"],
             title=row["title"],
-            scheduled_at=None,
+            scheduled_at=self._parse_dt(row["scheduled_at"]),
             topics=[],  # type: ignore[arg-type]  # index.sqlite にトピック情報なし
             is_quiz_available=False,
+        )
+
+    _OPTIONAL_MATERIAL_COLS = (
+        "document_type",
+        "external_url",
+        "downloadable",
+        "thumbnail_name",
+        "indexing_status",
+        "file_available",
+    )
+
+    def _material_cols_sql(self, alias: str = "") -> str:
+        return ", ".join(
+            self._col(self._material_cols, c, alias)
+            for c in self._OPTIONAL_MATERIAL_COLS
         )
 
     def _material_list_item_from_row(
         self, row: sqlite3.Row, course_title: str | None, lecture_title: str | None
     ) -> MaterialListItem:
-        file_type = _file_type_from_name(row["file_name"])
+        doc_type = DocumentType.link if _opt(row, "document_type") == "link" else DocumentType.file
+        external_url = _opt(row, "external_url") if doc_type == DocumentType.link else None
+        if doc_type == DocumentType.link:
+            file_type = None
+        else:
+            file_type = _file_type_from_name(row["file_name"])
+        downloadable = _opt(row, "downloadable")
+        status = _opt(row, "indexing_status")
+        thumb = _opt(row, "thumbnail_name")
         return MaterialListItem(
             id=UUID(row["id"]),
             title=row["title"],
-            document_type=DocumentType.file,
-            indexing_status=IndexingStatus.indexed,
+            document_type=doc_type,
+            indexing_status=IndexingStatus(status) if status else IndexingStatus.indexed,
             revised_at=_FIXED_REVISED_AT,
             visible=bool(row["visible"]),
-            downloadable=False,
+            downloadable=bool(downloadable) if downloadable is not None else False,
             revision_date_display_enabled=False,
             display_order=row["position"],
             course_title=course_title,
-            external_url=None,
+            external_url=external_url,  # type: ignore[arg-type]
             file_type=file_type,
+            thumbnail_url=(  # type: ignore[arg-type]
+                f"{self._public_base_url}/static/materials/{thumb}" if thumb else None
+            ),
             google_drive_file_id=row["google_drive_file_id"],
             lecture_title=lecture_title,
+        )
+
+    def _has_common(self, course_slug: str) -> bool:
+        """Course-level materials are those of the 'common' grouping lecture, when it exists."""
+        return (
+            self._conn.execute(
+                "SELECT 1 FROM lectures WHERE course_slug = ? AND slug = 'common'",
+                (course_slug,),
+            ).fetchone()
+            is not None
         )
 
     def _get_materials_by_course_sync(self, course_slug: str) -> list[MaterialListItem] | None:
@@ -193,13 +272,14 @@ class CatalogQueryService:
         ).fetchone()
         course_title = course_row["title"] if course_row else None
         rows = self._conn.execute(
-            """
+            f"""
             SELECT m.id, m.title, m.file_name, m.visible, m.position,
                    m.google_drive_file_id,
+                   {self._material_cols_sql("m")},
                    l.title AS lecture_title
             FROM materials m
             JOIN lectures l ON l.course_slug = m.course_slug AND l.slug = m.lecture_slug
-            WHERE m.course_slug = ?
+            WHERE m.course_slug = ? AND m.visible = 1{" AND m.lecture_slug = 'common'" if self._has_common(course_slug) else ""}
             ORDER BY m.position ASC
             """,
             (course_slug,),
@@ -222,10 +302,11 @@ class CatalogQueryService:
         ).fetchone()
         course_title = course_row["title"] if course_row else None
         rows = self._conn.execute(
-            """
-            SELECT id, title, file_name, visible, position, google_drive_file_id
+            f"""
+            SELECT id, title, file_name, visible, position, google_drive_file_id,
+                   {self._material_cols_sql()}
             FROM materials
-            WHERE course_slug = ? AND lecture_slug = ?
+            WHERE course_slug = ? AND lecture_slug = ? AND visible = 1
             ORDER BY position ASC
             """,
             (course_slug, lecture_slug),
@@ -234,9 +315,10 @@ class CatalogQueryService:
 
     def _get_material_sync(self, material_id: UUID) -> MaterialDetail | None:
         row = self._conn.execute(
-            """
+            f"""
             SELECT m.id, m.title, m.file_name, m.visible, m.position,
-                   m.course_slug, m.lecture_slug, m.google_drive_file_id
+                   m.course_slug, m.lecture_slug, m.google_drive_file_id,
+                   {self._material_cols_sql("m")}
             FROM materials m
             WHERE m.id = ?
             """,
@@ -244,19 +326,30 @@ class CatalogQueryService:
         ).fetchone()
         if row is None:
             return None
-        content_url = self._content_url(row["file_name"])
+        doc_type = DocumentType.link if _opt(row, "document_type") == "link" else DocumentType.file
+        available = _opt(row, "file_available")
+        if doc_type == DocumentType.link:
+            content_url = _opt(row, "external_url")
+        elif available is not None and not available:
+            content_url = None
+        else:
+            content_url = self._content_url(row["file_name"])
+        downloadable = _opt(row, "downloadable")
+        status = _opt(row, "indexing_status")
         return MaterialDetail(
             id=UUID(row["id"]),
             title=row["title"],
-            document_type=DocumentType.file,
-            indexing_status=IndexingStatus.indexed,
+            document_type=doc_type,
+            indexing_status=IndexingStatus(status) if status else IndexingStatus.indexed,
             revised_at=_FIXED_REVISED_AT,
             visible=bool(row["visible"]),
-            downloadable=False,
+            downloadable=bool(downloadable) if downloadable is not None else False,
             revision_date_display_enabled=False,
             display_order=row["position"],
-            source_uri=None,
-            file_type=_file_type_from_name(row["file_name"]),
+            source_uri=(_opt(row, "external_url") if doc_type == DocumentType.link else None),
+            file_type=(
+                None if doc_type == DocumentType.link else _file_type_from_name(row["file_name"])
+            ),
             course_slug=row["course_slug"],
             lecture_slug=row["lecture_slug"],
             content_url=content_url,  # type: ignore[arg-type]

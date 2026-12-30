@@ -127,6 +127,18 @@ class RecordingSlideSegment(BaseModel):
             ge=1,
         ),
     ]
+    slideRegion: Annotated[
+        RecordingRegion | None,
+        Field(
+            description="Optional rectangle for this segment only, used when the slide occupies a different area of the video than the recording's slideRegion (for example a full-frame opening slide). Falls back to the recording's slideRegion."
+        ),
+    ] = None
+    documents: Annotated[
+        dict[str, str] | None,
+        Field(
+            description="Optional slide documents for this segment only, keyed by language code, when the slide on screen comes from another deck. A language missing here shows the original video for that segment instead of falling back to another language."
+        ),
+    ] = None
 
 
 class RecordingSlides(BaseModel):

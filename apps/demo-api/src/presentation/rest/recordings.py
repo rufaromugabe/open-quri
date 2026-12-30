@@ -77,4 +77,18 @@ async def get_lecture_recording(
                     lecture_slug=lecture_slug,
                 )
 
+    timeline = payload.get("slideTimeline")
+    if isinstance(timeline, list):
+        for seg in timeline:
+            docs = seg.get("documents") if isinstance(seg, dict) else None
+            if isinstance(docs, dict):
+                for locale, ref in list(docs.items()):
+                    if isinstance(ref, str) and ref.lower().endswith(".pdf"):
+                        docs[locale] = _resolve_media_url(
+                            ref,
+                            public_base_url=settings.public_base_url,
+                            course_slug=course_slug,
+                            lecture_slug=lecture_slug,
+                        )
+
     return LectureRecording.model_validate(payload)
