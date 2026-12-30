@@ -8,6 +8,7 @@ never taken from model output, so a citation can only point at a real transcript
 
 from __future__ import annotations
 
+import difflib
 import json
 import math
 import re
@@ -90,6 +91,110 @@ def _phrase_bonus(question: str, line: TranscriptLine) -> float:
     return bonus
 
 
+_EMPHASIS_RE = re.compile(r'\*\*(.+?)\*\*|「(.+?)」|"(.+?)"|“(.+?)”|`(.+?)`')
+_FIRST_STEP_RE = re.compile(
+    r"最初|first step|first thing|primer paso|primera etapa|primeros pasos", re.I
+)
+
+
+def _norm(text: str) -> str:
+    return re.sub(r"[\s\W_]+", "", text.lower())
+
+
+def _lcs_len(a: str, b: str) -> int:
+    if not a or not b:
+        return 0
+    return (
+        difflib.SequenceMatcher(None, a, b, autojunk=False)
+        .find_longest_match(0, len(a), 0, len(b))
+        .size
+    )
+
+
+def emphasized_spans(answer: str) -> list[str]:
+    spans: list[str] = []
+    for match in _EMPHASIS_RE.finditer(answer):
+        span = next(g for g in match.groups() if g)
+        if len(_norm(span)) >= 5:
+            spans.append(span)
+    return spans
+
+
+def _span_match(line: TranscriptLine, spans: list[str]) -> tuple[float, str | None]:
+    best = 0.0
+    which: str | None = None
+    for span in spans:
+        ns = _norm(span)
+        for text in line.texts.values():
+            nt = _norm(text)
+            if len(nt) < 8:
+                continue
+            size = _lcs_len(ns, nt)
+            score = size / min(len(ns), len(nt))
+            if size >= 5 and score > best:
+                best = score
+                which = span
+    return best, which
+
+
+def _prefix(feature: str) -> str:
+    if feature.isascii() and len(feature) > 5:
+        return feature[:5]
+    return feature
+
+
+def refine_line(
+    lines: list[TranscriptLine],
+    chosen: TranscriptLine | None,
+    *,
+    answer: str,
+    question: str,
+) -> TranscriptLine | None:
+    """Prefer the line that states an emphasized claim, when that is safe.
+
+    Used when the answer highlights the claim (bold or quotes) and either the
+    question asks for the first step, or the highlighted phrase repeats a term
+    from the question that the current line does not state.
+    """
+    if chosen is None or not lines:
+        return chosen
+    spans = emphasized_spans(answer)
+    if not spans:
+        return chosen
+    if _span_match(chosen, spans)[0] >= 0.8:
+        return chosen
+    strong: list[tuple[TranscriptLine, str]] = []
+    for line in lines:
+        score, span = _span_match(line, spans)
+        if score >= 0.8 and span is not None:
+            strong.append((line, span))
+    if not strong:
+        return chosen
+    if _FIRST_STEP_RE.search(question):
+        return strong[0][0]
+    question_feats = {_prefix(f) for f in _features(question)}
+    related = [
+        line for line, span in strong if {_prefix(f) for f in _features(span)} & question_feats
+    ]
+    if related:
+        return related[0]
+    return chosen
+
+
+def passage_supports(lines: list[TranscriptLine], *, question: str, answer: str) -> bool:
+    """False when a passage matches neither the question nor an emphasized claim."""
+    passage = set()
+    for line in lines:
+        passage |= {_prefix(f) for f in _features(" ".join(line.texts.values()))}
+    question_feats = {_prefix(f) for f in _features(question)}
+    if passage & question_feats:
+        return True
+    span_feats: set[str] = set()
+    for span in emphasized_spans(answer):
+        span_feats |= {_prefix(f) for f in _features(span)}
+    return bool(passage & span_feats)
+
+
 def choose_line(
     lines: list[TranscriptLine], *, answer: str, question: str
 ) -> TranscriptLine | None:
@@ -170,6 +275,7 @@ def rewrite_recording_citation(
         return doc
     lines = passage_lines(conn, str(row[0]))
     line = choose_line(lines, answer=answer, question=question)
+    line = refine_line(lines, line, answer=answer, question=question)
     if line is None:
         return doc
     # Validate against the stored transcript: the time must be a stored line start.
@@ -190,6 +296,33 @@ def rewrite_recording_citation(
         source_uri=recording_link(public_base_url, course, lecture, line.start),
         page_number=None,
     )
+
+
+def _lines_for_citation(conn: sqlite3.Connection, doc: SourceDocument) -> list[TranscriptLine]:
+    """Lines of the passage a rewritten recording citation came from."""
+    url = doc.source_uri or ""
+    if "/recording?t=" not in url:
+        return []
+    try:
+        seconds = float(url.rsplit("t=", 1)[1])
+    except ValueError:
+        return []
+    from urllib.parse import unquote
+
+    match = re.search(r"/courses/([^/]+)/lectures/([^/]+)/recording\?t=", url)
+    if match is None:
+        return []
+    course, lecture = unquote(match.group(1)), unquote(match.group(2))
+    row = conn.execute(
+        "SELECT l.block_id FROM recording_lines l "
+        "JOIN recording_blocks b ON b.id = l.block_id "
+        "JOIN recording_materials m ON m.id = b.material_id "
+        "WHERE m.course_slug = ? AND m.lecture_slug = ? AND abs(l.start - ?) < 0.02 LIMIT 1",
+        (course, lecture, seconds),
+    ).fetchone()
+    if row is None:
+        return []
+    return passage_lines(conn, str(row[0]))
 
 
 class RecordingCitationEngine:
@@ -214,6 +347,7 @@ class RecordingCitationEngine:
     ) -> AsyncIterator[ChatEngineEvent]:
         answer: list[str] = []
         pending: list[SourceDocument] = []
+        held: list[SourceDocument] = []
         async for event in self._inner.stream_response(  # type: ignore[attr-defined]
             message, history, resolved_scope
         ):
@@ -223,12 +357,41 @@ class RecordingCitationEngine:
             elif isinstance(event, SourceDocument):
                 pending.append(event)
             else:
-                for doc in pending:
-                    yield self._rewrite(doc, "".join(answer), message)
+                held.extend(pending)
                 pending = []
+                for doc in self._finish(held, "".join(answer), message):
+                    yield doc
+                held = []
                 yield event
-        for doc in pending:
-            yield self._rewrite(doc, "".join(answer), message)
+        held.extend(pending)
+        for doc in self._finish(held, "".join(answer), message):
+            yield doc
+
+    def _finish(
+        self, docs: list[SourceDocument], answer: str, question: str
+    ) -> list[SourceDocument]:
+        rewritten = [self._rewrite(doc, answer, question) for doc in docs]
+        recording = [
+            doc
+            for doc in rewritten
+            if doc.media_type == RECORDING_MEDIA_TYPE and doc.document_type == "link"
+        ]
+        if len(recording) < 2:
+            return rewritten
+        supported = [doc for doc in recording if self._passage_supports(doc, answer, question)]
+        if not supported or len(supported) == len(recording):
+            return rewritten
+        drop = {id(doc) for doc in recording if doc not in supported}
+        return [doc for doc in rewritten if id(doc) not in drop]
+
+    def _passage_supports(self, doc: SourceDocument, answer: str, question: str) -> bool:
+        try:
+            lines = _lines_for_citation(self._conn, doc)
+        except sqlite3.DatabaseError:
+            return True
+        if not lines:
+            return True
+        return passage_supports(lines, question=question, answer=answer)
 
     def _rewrite(self, doc: SourceDocument, answer: str, question: str) -> SourceDocument:
         try:

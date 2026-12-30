@@ -176,13 +176,17 @@ def create_app(
                 writable.close()
             if settings.recording_index_on_startup and chat_engine is None:
                 try:
-                    if startup_provider is None:
-                        startup_provider = create_llm_provider(settings)
+                    # Indexing runs on a temporary event loop. A Vertex client used there
+                    # keeps connections tied to that loop, and the next chat request then
+                    # fails with "Event loop is closed". Use a separate client for indexing.
+                    sync_provider = (
+                        llm_provider if llm_provider is not None else create_llm_provider(settings)
+                    )
                     summary = _run_sync(
                         sync_recording_index(
                             index_path,
                             Path(settings.recordings_dir),
-                            startup_provider.create_embedder(),
+                            sync_provider.create_embedder(),
                         )
                     )
                     logger.info("recording index sync: %s", summary)
@@ -245,6 +249,9 @@ def create_app(
         chat_engine = RecordingCitationEngine(
             chat_engine, _index_conn, public_base_url=settings.public_base_url
         )
+        from src.infrastructure.reliable_chat import ReliableChatEngine
+
+        chat_engine = ReliableChatEngine(chat_engine)
 
     # アプリケーション層の構築
     use_case = ChatUseCase(thread_repo, chat_engine, catalog_service, trace_recorder=trace_log)
