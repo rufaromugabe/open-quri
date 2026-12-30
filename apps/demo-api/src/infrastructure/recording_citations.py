@@ -435,8 +435,8 @@ def line_states_claim(line: TranscriptLine, answer: str) -> bool:
 
 
 _NOT_COVERED_RE = re.compile(
-    r"no mention|not mention|does not cover|doesn't cover|not covered|do not mention|"
-    r"no mencion|no se mencion|no hace una menci|no habla|no se discute|ninguna menci|"
+    r"no mention|not mention|does not contain information|doesn't contain information|no information about|does not cover|doesn't cover|not covered|do not mention|"
+    r"no mencion|no se mencion|no hace una menci|no habla|no se discute|ninguna menci|no contiene(?:n)? informaci|no contienen informaci|no hace referencia|no hay informaci|no cubre|no aborda|"
     r"言及していません|言及していない|触れていません|触れていない|説明していません|記載はありません|扱っていません|含まれていません",
     re.I,
 )

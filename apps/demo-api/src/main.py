@@ -243,10 +243,19 @@ def create_app(
         )
         from quri_chat_core.infrastructure.pydantic_ai_engine import PydanticAIChatEngine
 
+        from src.infrastructure.chat_policy import ChatPolicyModel
+        from src.infrastructure.model_fallback import BackupModel
+
+        chat_limits = replace(DEFAULT_USAGE_LIMITS, tool_calls_limit=8)
+        model = ChatPolicyModel(
+            model,
+            chat_limits,
+            backup=model.backup if isinstance(model, BackupModel) else None,
+        )
         chat_engine = PydanticAIChatEngine(
             model=model,
             tool_factories=[keyword_factory, vector_factory],
-            usage_limits=replace(DEFAULT_USAGE_LIMITS, tool_calls_limit=8),
+            usage_limits=chat_limits,
             trace_sink=trace_log.receive if trace_log is not None else None,
             extra_instructions=(
                 "Some search results are passages from a lecture recording transcript. "
