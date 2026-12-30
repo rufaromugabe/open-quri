@@ -79,8 +79,9 @@ names or product names, are still dubbed with that sentence. If the source langu
 Latin letters, I only keep a line when it is clearly English rather than Spanish, French or
 another language; when the text cannot decide, the line is dubbed as usual.
 
-For kept lines I restore the spaces in the source text, and the English captions use that text
-instead of a paraphrase. Other languages are translated as usual. Kept lines are marked with
+For kept lines I restore the spaces in the source text and keep all of its characters. The
+English captions use the same words, without Japanese characters or um/uh fillers, with tidied
+capitals and punctuation. Other languages are translated as usual. Kept lines are marked with
 `keepOriginalAudio: true` in `recording.json`, and the run prints the kept stretches with their
 times so they can be checked.
 

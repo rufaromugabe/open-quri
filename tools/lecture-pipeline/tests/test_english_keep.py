@@ -112,3 +112,26 @@ def test_insert_original_replaces_only_the_span():
     assert np.array_equal(out[: int(4 * SR)], dub[: int(4 * SR)])
     assert np.array_equal(out[int(24 * SR) :], dub[int(24 * SR) :])
     assert report and report[0]["lines"] == [1, 2]
+
+
+def test_english_caption_drops_only_fillers_and_japanese():
+    from quri_lecture_pipeline.english_keep import english_caption
+
+    source = (
+        "お願いします those the pilot lessons あの begin on Monday um uh and i will send "
+        "the summary to you 私たち"
+    )
+    assert english_caption(source) == (
+        "Those the pilot lessons begin on Monday and I will send the summary to you."
+    )
+    assert english_caption("uh, the umbrella is here. um press the button") == (
+        "The umbrella is here. Press the button."
+    )
+    assert english_caption("が") == ""
+
+
+def test_source_spacing_keeps_japanese_characters():
+    source = "あのpleasecheckthewebsiteうん"
+    out = restore_spacing(source)
+    assert "".join(out.split()) == "".join(source.split())
+    assert " " in out

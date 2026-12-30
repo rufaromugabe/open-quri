@@ -11,6 +11,7 @@ from py_models import LectureRecording
 from .cache import cache_dir_for, digest_of, file_digest, read_json, write_json
 from .english_keep import (
     describe_stretches,
+    english_caption,
     find_kept_lines,
     restore_spacing,
 )
@@ -205,8 +206,8 @@ def run_dub(job: DubJob, *, gpu: GpuClient | None = None) -> LectureRecording:
 
         # English captions of kept lines say what was spoken, not a paraphrase.
         if "en" in translations:
-            for i, text in restored.items():
-                translations["en"][i] = text
+            for i in restored:
+                translations["en"][i] = english_caption(cues[i].text)
 
         media_urls = {job.source_locale: job.video.name}
         if voiced:

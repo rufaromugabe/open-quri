@@ -351,26 +351,47 @@ def describe_stretches(stretches: list[KeptStretch]) -> str:
 
 
 def restore_spacing(text: str) -> str:
-    """Put spaces back into English that ASR wrote without spaces; keep existing spaces."""
-    cleaned = _FILLER_RE.sub(" ", text or "")
-    pieces: list[str] = []
-    for m in re.finditer(r"[A-Za-z]+(?:'[A-Za-z]+)?|[^A-Za-z]+", cleaned):
+    """Put spaces back into English that ASR wrote without spaces; keep every character."""
+
+    def split(m: re.Match) -> str:
         token = m.group(0)
-        if _LATIN_RE.match(token[0]) and len(token) >= 6:
-            parts = segment_letters(token.lower().replace("'", ""))
+        if len(token) >= 6 and "'" not in token:
+            parts = segment_letters(token.lower())
             known = sum(len(w) for w, ok in parts if ok)
             if known >= 0.8 * len(token):
-                pieces.append(" ".join(_restore_case(token, parts)))
-                continue
-        pieces.append(token)
-    out = " ".join(p.strip() for p in pieces if p.strip())
-    out = re.sub(r"\s+([,.?!])", r"\1", out)
+                return " ".join(_restore_case(token, parts))
+        return token
+
+    out = re.sub(r"[A-Za-z]+(?:'[A-Za-z]+)?", split, text or "")
+    out = re.sub(
+        r"(?<=[぀-ヿ㐀-鿿ｦ-ﾟ])(?=[A-Za-z0-9])|(?<=[A-Za-z0-9,.?!])(?=[぀-ヿ㐀-鿿ｦ-ﾟ])", " ", out
+    )
+    return re.sub(r"\s+", " ", out).strip()
+
+
+_NON_ENGLISH_SCRIPT_RE = re.compile(r"[぀-ヿ㐀-鿿ｦ-ﾟ　-〿＀-￯]")
+_ENGLISH_FILLER_RE = re.compile(r"(?<![A-Za-z0-9'])(?:u+m+|u+h+|hmm+)(?![A-Za-z0-9'])", re.I)
+
+
+def english_caption(text: str) -> str:
+    """English caption of a kept line: the words as spoken, without fillers or Japanese."""
+    out = _NON_ENGLISH_SCRIPT_RE.sub(" ", text or "")
+    out = _ENGLISH_FILLER_RE.sub(" ", out)
     out = re.sub(r"\s+", " ", out).strip()
-    if out:
-        out = out[0].upper() + out[1:]
-        out = re.sub(r"(?<![A-Za-z])i(?![A-Za-z])", "I", out)
-        if out[-1] not in ".?!":
-            out += "."
+    out = re.sub(r"\s+([,.!?;:])", r"\1", out)
+    out = re.sub(r",+([,.!?;:])", r"\1", out)
+    out = re.sub(r"([.!?])[.,]+", r"\1", out)
+    out = re.sub(r"([.!?])(?=[A-Za-z])", r"\1 ", out)
+    out = out.strip(" ,;:-")
+    if not re.search(r"[A-Za-z0-9]", out):
+        return ""
+    out = out[0].upper() + out[1:]
+    out = re.sub(r"([.!?]\s+)([a-z])", lambda m: m.group(1) + m.group(2).upper(), out)
+    out = re.sub(r"(?<![A-Za-z])i(?![A-Za-z])", "I", out)
+    if out[-1] in ",;:":
+        out = out[:-1]
+    if out[-1] not in ".!?":
+        out += "."
     return out
 
 

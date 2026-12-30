@@ -38,6 +38,10 @@ export function resolveLineText(
   selectedLocale: string,
   sourceLocale: string
 ): ResolvedLineText {
+  // An explicitly empty English caption means there is nothing to show for this line.
+  if (selectedLocale === 'en' && sourceLocale !== 'en' && line.text.en === '') {
+    return { text: '', locale: 'en', direction: 'ltr', isMachineTranslated: false }
+  }
   const candidates = [selectedLocale, 'en', sourceLocale, ...Object.keys(line.text)]
   for (const code of candidates) {
     const value = line.text[code]
