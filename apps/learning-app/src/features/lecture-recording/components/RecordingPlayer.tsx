@@ -30,10 +30,10 @@ import { useResolvedPdfUrl } from '../lib/use-resolved-pdf-url'
 import {
   getCachedSlidePage,
   loadSharpSlidePage,
-  renderSharpPdfPage,
   renderSlidePage,
   slidePageImageWidth,
 } from '../lib/pdf-page-cache'
+import { SHARP_SLIDE_MIN_SCALE, currentConnection, shouldLoadSharpSlide } from '../lib/sharp-slide'
 
 export interface RecordingPlayerHandle {
   seekTo: (time: number) => void
@@ -832,41 +832,62 @@ export function RecordingPlayer({
     pdfAttempt,
   ])
 
-  // Draw a sharper copy over the small picture once it is up, if the stage is larger.
+  // Draw a sharper copy over the small picture only when the screen and the connection allow it.
   useEffect(() => {
     if (!pdfUrl || !slidePainted || activeSlidePage === null || stageSize.width === 0) return
     const display = slideCanvasRef.current
-    if (!display) return
+    const video = videoRef.current
+    if (!display || !video) return
     const small = getCachedSlidePage(pdfUrl, activeSlidePage, renderWidth)
     const sourceWidth = small ? slidePageImageWidth(small) : null
     if (sourceWidth === null) return
     const shownWidth = display.clientWidth || stageSize.width * slideRegion.width
-    if (shownWidth * canvasDpr() <= sourceWidth + 1) return
+    if (shownWidth * canvasDpr() < sourceWidth * SHARP_SLIDE_MIN_SCALE) return
     let cancelled = false
+    let started = false
     const page = activeSlidePage
-    const drawSharp = (sharp: HTMLCanvasElement | null) => {
-      if (cancelled || !sharp || sharp.width <= sourceWidth) return false
-      const painted = paintedRef.current
-      if (!painted || painted.url !== pdfUrl || painted.page !== page) return false
-      paintSlide(
-        display,
-        sharp,
-        contentRectRef.current.width * slideRegion.width,
-        contentRectRef.current.height * slideRegion.height
-      )
-      return true
+    const connection = currentConnection()
+    const events = ['progress', 'canplay', 'canplaythrough', 'loadeddata', 'seeked', 'timeupdate']
+
+    const stopListening = () => {
+      for (const event of events) video.removeEventListener(event, check)
+      connection?.removeEventListener?.('change', check)
     }
-    void loadSharpSlidePage(pdfUrl, page)
-      .then(async (sharp) => {
-        if (drawSharp(sharp) || cancelled) return
-        // No sharper image file: render the PDF page at the stage size instead.
-        const target = Math.min(MAX_RENDER_WIDTH, Math.ceil(shownWidth * canvasDpr()))
-        if (target <= sourceWidth) return
-        drawSharp(await renderSharpPdfPage(pdfUrl, page, target))
+
+    function check() {
+      if (cancelled || started || !video || !pdfUrl) return
+      const allowed = shouldLoadSharpSlide({
+        deviceWidth: shownWidth * canvasDpr(),
+        sourceWidth: sourceWidth ?? 0,
+        currentTime: video.currentTime,
+        duration: video.duration,
+        buffered: video.buffered,
+        connection,
       })
-      .catch(() => undefined)
+      if (!allowed) return
+      started = true
+      stopListening()
+      void loadSharpSlidePage(pdfUrl, page)
+        .then((sharp) => {
+          if (cancelled || !sharp || !display || sharp.width <= (sourceWidth ?? 0)) return
+          const painted = paintedRef.current
+          if (!painted || painted.url !== pdfUrl || painted.page !== page) return
+          paintSlide(
+            display,
+            sharp,
+            contentRectRef.current.width * slideRegion.width,
+            contentRectRef.current.height * slideRegion.height
+          )
+        })
+        .catch(() => undefined)
+    }
+
+    for (const event of events) video.addEventListener(event, check)
+    connection?.addEventListener?.('change', check)
+    check()
     return () => {
       cancelled = true
+      stopListening()
     }
   }, [
     pdfUrl,

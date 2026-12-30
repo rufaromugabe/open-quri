@@ -162,41 +162,6 @@ export function loadSharpSlidePage(url: string, page: number): Promise<RenderedS
   return task
 }
 
-const sharpPdfPages = new Map<string, Promise<RenderedSlidePage | null>>()
-
-/** PDF render of a page at targetWidth, used only to sharpen a page already on screen. Never throws. */
-export function renderSharpPdfPage(
-  url: string,
-  page: number,
-  targetWidth: number
-): Promise<RenderedSlidePage | null> {
-  const k = key(page, targetWidth) + '@' + url
-  const hit = sharpPdfPages.get(k)
-  if (hit) return hit
-  const task = (async () => {
-    const entry = getDoc(url)
-    const doc = await entry.promise
-    const clamped = Math.min(Math.max(1, page), doc.numPages)
-    const pdfPage = await doc.getPage(clamped)
-    const base = pdfPage.getViewport({ scale: 1 })
-    const viewport = pdfPage.getViewport({ scale: Math.max(0.1, targetWidth / base.width) })
-    const canvas = document.createElement('canvas')
-    canvas.width = Math.max(1, Math.round(viewport.width))
-    canvas.height = Math.max(1, Math.round(viewport.height))
-    const ctx = canvas.getContext('2d', { alpha: false })
-    if (!ctx) return null
-    ctx.fillStyle = '#ffffff'
-    ctx.fillRect(0, 0, canvas.width, canvas.height)
-    await pdfPage.render({ canvas, canvasContext: ctx, viewport }).promise
-    return canvas
-  })().catch(() => null)
-  sharpPdfPages.set(k, task)
-  void task.then((value) => {
-    if (!value) sharpPdfPages.delete(k)
-  })
-  return task
-}
-
 function canvasFromImage(img: HTMLImageElement, targetWidth: number): RenderedSlidePage {
   const canvas = document.createElement('canvas')
   canvas.width = Math.max(1, Math.round(targetWidth))
@@ -305,5 +270,4 @@ export function resetSlidePageCache() {
   docs.clear()
   sharpPages.clear()
   sharpMissing.clear()
-  sharpPdfPages.clear()
 }
