@@ -27,7 +27,13 @@ import {
   lookupPlaylist,
 } from '../lib/hls-playback'
 import { useResolvedPdfUrl } from '../lib/use-resolved-pdf-url'
-import { getCachedSlidePage, renderSlidePage } from '../lib/pdf-page-cache'
+import {
+  getCachedSlidePage,
+  loadSharpSlidePage,
+  renderSharpPdfPage,
+  renderSlidePage,
+  slidePageImageWidth,
+} from '../lib/pdf-page-cache'
 
 export interface RecordingPlayerHandle {
   seekTo: (time: number) => void
@@ -824,6 +830,54 @@ export function RecordingPlayer({
     stageSize.height,
     sizeKey,
     pdfAttempt,
+  ])
+
+  // Draw a sharper copy over the small picture once it is up, if the stage is larger.
+  useEffect(() => {
+    if (!pdfUrl || !slidePainted || activeSlidePage === null || stageSize.width === 0) return
+    const display = slideCanvasRef.current
+    if (!display) return
+    const small = getCachedSlidePage(pdfUrl, activeSlidePage, renderWidth)
+    const sourceWidth = small ? slidePageImageWidth(small) : null
+    if (sourceWidth === null) return
+    const shownWidth = display.clientWidth || stageSize.width * slideRegion.width
+    if (shownWidth * canvasDpr() <= sourceWidth + 1) return
+    let cancelled = false
+    const page = activeSlidePage
+    const drawSharp = (sharp: RenderedSlidePage | null) => {
+      if (cancelled || !sharp || sharp.width <= sourceWidth) return false
+      const painted = paintedRef.current
+      if (!painted || painted.url !== pdfUrl || painted.page !== page) return false
+      paintSlide(
+        display,
+        sharp,
+        contentRectRef.current.width * slideRegion.width,
+        contentRectRef.current.height * slideRegion.height
+      )
+      return true
+    }
+    void loadSharpSlidePage(pdfUrl, page)
+      .then(async (sharp) => {
+        if (drawSharp(sharp) || cancelled) return
+        // No sharper image file: render the PDF page at the stage size instead.
+        const target = Math.min(MAX_RENDER_WIDTH, Math.ceil(shownWidth * canvasDpr()))
+        if (target <= sourceWidth) return
+        drawSharp(await renderSharpPdfPage(pdfUrl, page, target))
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [
+    pdfUrl,
+    slidePainted,
+    activeSlidePage,
+    renderWidth,
+    stageSize.width,
+    stageSize.height,
+    isFullscreen,
+    slideRegion.width,
+    slideRegion.height,
   ])
 
   // Hold the last complete picture until the new video frame and slide are both ready.

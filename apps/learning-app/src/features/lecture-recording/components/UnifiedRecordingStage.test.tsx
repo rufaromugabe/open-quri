@@ -30,6 +30,9 @@ vi.mock('@/features/lecture-recording/lib/pdf-page-cache', () => ({
     return document.createElement('canvas')
   },
   slidePageCount: async () => 10,
+  slidePageImageWidth: () => null,
+  loadSharpSlidePage: async () => null,
+  renderSharpPdfPage: async () => null,
   resetSlidePageCache: () => undefined,
 }))
 

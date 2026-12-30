@@ -115,6 +115,88 @@ async function loadPageImage(url: string, page: number): Promise<HTMLImageElemen
   }
 }
 
+/** Source pixel width of each page drawn from a small page image (not from the PDF). */
+const imageWidths = new WeakMap<RenderedSlidePage, number>()
+
+/** Source width of a page drawn from its page image, or null when it came from the PDF. */
+export function slidePageImageWidth(page: RenderedSlidePage): number | null {
+  return imageWidths.get(page) ?? null
+}
+
+const sharpPages = new Map<string, Promise<RenderedSlidePage | null>>()
+const sharpMissing = new Set<string>()
+
+/** Optional sharper copy of a page image: slides-en.pdf page 3 -> slides-en/sharp/3.jpg */
+function sharpImageUrl(url: string, page: number): string | null {
+  const src = pageImageUrl(url, page)
+  if (!src) return null
+  const cut = src.lastIndexOf('/')
+  return src.slice(0, cut) + '/sharp/' + src.slice(cut + 1)
+}
+
+/** Sharper copy of a page already on screen, or null. Never loads the PDF or throws. */
+export function loadSharpSlidePage(url: string, page: number): Promise<RenderedSlidePage | null> {
+  const src = sharpImageUrl(url, page)
+  if (!src || sharpMissing.has(src)) return Promise.resolve(null)
+  const k = src
+  const hit = sharpPages.get(k)
+  if (hit) return hit
+  const task = (async () => {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const result = await fetchPageImage(src)
+      if (result.kind === 'ok') {
+        if (result.image.naturalWidth <= 0) return null
+        return canvasFromImage(result.image, result.image.naturalWidth)
+      }
+      if (result.kind === 'missing') {
+        sharpMissing.add(src)
+        return null
+      }
+    }
+    return null
+  })().catch(() => null)
+  sharpPages.set(k, task)
+  void task.then((value) => {
+    if (!value) sharpPages.delete(k)
+  })
+  return task
+}
+
+const sharpPdfPages = new Map<string, Promise<RenderedSlidePage | null>>()
+
+/** PDF render of a page at targetWidth, used only to sharpen a page already on screen. Never throws. */
+export function renderSharpPdfPage(
+  url: string,
+  page: number,
+  targetWidth: number
+): Promise<RenderedSlidePage | null> {
+  const k = key(page, targetWidth) + '@' + url
+  const hit = sharpPdfPages.get(k)
+  if (hit) return hit
+  const task = (async () => {
+    const entry = getDoc(url)
+    const doc = await entry.promise
+    const clamped = Math.min(Math.max(1, page), doc.numPages)
+    const pdfPage = await doc.getPage(clamped)
+    const base = pdfPage.getViewport({ scale: 1 })
+    const viewport = pdfPage.getViewport({ scale: Math.max(0.1, targetWidth / base.width) })
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, Math.round(viewport.width))
+    canvas.height = Math.max(1, Math.round(viewport.height))
+    const ctx = canvas.getContext('2d', { alpha: false })
+    if (!ctx) return null
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
+    await pdfPage.render({ canvas, canvasContext: ctx, viewport }).promise
+    return canvas
+  })().catch(() => null)
+  sharpPdfPages.set(k, task)
+  void task.then((value) => {
+    if (!value) sharpPdfPages.delete(k)
+  })
+  return task
+}
+
 function canvasFromImage(img: HTMLImageElement, targetWidth: number): RenderedSlidePage {
   const canvas = document.createElement('canvas')
   canvas.width = Math.max(1, Math.round(targetWidth))
@@ -171,6 +253,7 @@ export async function renderSlidePage(
     const image = await loadPageImage(url, page)
     if (image) {
       const canvas = canvasFromImage(image, targetWidth)
+      imageWidths.set(canvas, image.naturalWidth)
       entry.pages.set(k, canvas)
       return canvas
     }
@@ -220,4 +303,7 @@ export async function slidePageCount(url: string): Promise<number> {
 /** テスト用にキャッシュを破棄する。 */
 export function resetSlidePageCache() {
   docs.clear()
+  sharpPages.clear()
+  sharpMissing.clear()
+  sharpPdfPages.clear()
 }
