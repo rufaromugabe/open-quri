@@ -141,3 +141,14 @@ async def _drain(
 def _log_answer(response: ModelResponse) -> None:
     if any(isinstance(p, TextPart) and p.content.strip() for p in response.parts):
         logger.warning("chat answer model: %s", response.model_name or "unknown")
+        tools = [p.tool_name for p in response.parts if isinstance(p, ToolCallPart)]
+        if tools:
+            logger.warning(
+                "chat text accompanied by tool calls: %s",
+                ", ".join(
+                    t
+                    if t in ("keyword_search", "vector_search", "record_answer_basis")
+                    else "other"
+                    for t in tools
+                ),
+            )

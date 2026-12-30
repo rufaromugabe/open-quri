@@ -297,6 +297,7 @@ class PydanticAIChatEngine:
         capabilities: Sequence[AbstractCapability[Any]] = (),
         figure_kinds_enabled: bool = False,
         trace_sink: TraceSink | None = None,
+        final_answer_only: bool = False,
     ):
         """
         Args:
@@ -319,6 +320,7 @@ class PydanticAIChatEngine:
         self._extra_instructions = extra_instructions
         self._capabilities = tuple(capabilities)
         self._trace_sink = trace_sink
+        self._final_answer_only = final_answer_only
         self._run_limits = usage_limits or DEFAULT_USAGE_LIMITS
         if figures_enabled or figure_kinds_enabled:
             load_limits = FigureLoadLimits(self._run_limits)
@@ -511,6 +513,10 @@ class PydanticAIChatEngine:
                         preparing_figure = True
                         yield ev
                     continue
+                if isinstance(ev, TextDelta) and getattr(self, "_final_answer_only", False):
+                    # Earlier model turns may contain text written alongside tool calls.
+                    # Only the final response is the answer.
+                    continue
                 if isinstance(ev, TextDelta) and preparing_figure:
                     preparing_figure = False
                     yield FigureDrawing(drawing=False)
@@ -548,8 +554,14 @@ class PydanticAIChatEngine:
             answer_type,
         )
 
+        if getattr(self, "_final_answer_only", False):
+            final_filter = _CitationMarkerFilter()
+            filtered_final = final_filter.feed(final_text)
+            if filtered_final:
+                yield TextDelta(content=filtered_final)
+
         # TextPartDelta が emit されなかった場合（TestModel等）のフォールバック
-        if emitted_text_length < len(final_text):
+        elif emitted_text_length < len(final_text):
             filtered_tail = citation_marker_filter.feed(final_text[emitted_text_length:])
             if filtered_tail and figure_blocks is not None:
                 async for event in figure_blocks.feed(filtered_tail):

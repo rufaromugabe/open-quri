@@ -254,6 +254,7 @@ def create_app(
         )
         chat_engine = PydanticAIChatEngine(
             model=model,
+            final_answer_only=True,
             tool_factories=[keyword_factory, vector_factory],
             usage_limits=chat_limits,
             trace_sink=trace_log.receive if trace_log is not None else None,

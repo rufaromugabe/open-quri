@@ -177,6 +177,22 @@ class ChatPolicyModel(WrapperModel):
         question, turn = _current_turn(messages)
         language = detect_language(question)
         params = _add_instruction(params, messages, language_instruction(language))
+        params = _add_instruction(
+            params,
+            messages,
+            "When calling a tool, output only the tool call and do not write answer text. "
+            "Write the user-facing answer in a separate final response after the tools return.",
+        )
+        if any(isinstance(m, ModelResponse) and _text(m).strip() and _calls(m) for m in turn):
+            params = _add_instruction(
+                params,
+                messages,
+                "Any text written alongside tool calls for this question will not be shown to "
+                "the student. Write one complete answer that stands on its own. Base the final "
+                "answer on the sources declared by the latest record_answer_basis call. If your "
+                "answer uses different sources and record_answer_basis is available, call it "
+                "again with only the sources for the final answer, then write that answer.",
+            )
 
         used, requests = self._usage(turn, ctx)
         total = self._limits.tool_calls_limit
