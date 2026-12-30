@@ -47,19 +47,72 @@ function pageImageUrl(url: string, page: number): string | null {
   return clean.slice(0, -4) + '/' + page + '.jpg'
 }
 
-function loadPageImage(url: string, page: number): Promise<HTMLImageElement | null> {
-  const src = pageImageUrl(url, page)
-  if (!src) return Promise.resolve(null)
-  const hit = pageImages.get(src)
-  if (hit) return hit
-  const task = new Promise<HTMLImageElement | null>((resolve) => {
+type PageImageResult =
+  | { kind: 'ok'; image: HTMLImageElement }
+  | { kind: 'missing' }
+  | { kind: 'error' }
+
+function decodeImage(src: string): Promise<HTMLImageElement | null> {
+  return new Promise((resolve) => {
     const img = new Image()
     img.onload = () => resolve(img.naturalWidth > 0 ? img : null)
     img.onerror = () => resolve(null)
     img.src = src
   })
+}
+
+/** Fetch one page image. A slow response is not a failure; only 404/410 means the image is missing. */
+async function fetchPageImage(src: string): Promise<PageImageResult> {
+  let response: Response
+  try {
+    response = await fetch(src, { credentials: 'same-origin' })
+  } catch {
+    return { kind: 'error' }
+  }
+  if (response.status === 404 || response.status === 410) {
+    void response.body?.cancel().catch(() => undefined)
+    return { kind: 'missing' }
+  }
+  if (!response.ok) {
+    void response.body?.cancel().catch(() => undefined)
+    return { kind: 'error' }
+  }
+  try {
+    const blob = await response.blob()
+    const objectUrl = URL.createObjectURL(blob)
+    const image = await decodeImage(objectUrl)
+    URL.revokeObjectURL(objectUrl)
+    return image ? { kind: 'ok', image } : { kind: 'error' }
+  } catch {
+    return { kind: 'error' }
+  }
+}
+
+async function loadPageImage(url: string, page: number): Promise<HTMLImageElement | null> {
+  const src = pageImageUrl(url, page)
+  if (!src) return null
+  const hit = pageImages.get(src)
+  if (hit) return hit
+  const task = (async () => {
+    const first = await fetchPageImage(src)
+    let result = first
+    if (first.kind !== 'ok') {
+      const retry = await fetchPageImage(src)
+      if (retry.kind === 'ok') result = retry
+      else if (first.kind === 'missing' && retry.kind === 'missing') result = { kind: 'missing' }
+      else result = { kind: 'error' }
+    }
+    if (result.kind === 'ok') return result.image
+    if (result.kind === 'missing') return null
+    throw new Error('slide image unavailable')
+  })()
   pageImages.set(src, task)
-  return task
+  try {
+    return await task
+  } catch (error) {
+    pageImages.delete(src)
+    throw error
+  }
 }
 
 function canvasFromImage(img: HTMLImageElement, targetWidth: number): RenderedSlidePage {

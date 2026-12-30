@@ -6,8 +6,7 @@ export function videoRetryDecision(
   attempt: number
 ): { action: 'unavailable' } | { action: 'retry'; delayMs: number } {
   if (!videoUrl || httpStatus === 404) return { action: 'unavailable' }
-  // Aborted (1), network (2), decode (3) and source (4) errors are retried
-  // unless the server confirms that the recording does not exist.
+  // Retry aborted, network, decode and source errors unless the server confirms the recording is missing.
   switch (errorCode) {
     case 1:
     case 2:

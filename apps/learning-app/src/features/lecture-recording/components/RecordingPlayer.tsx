@@ -209,14 +209,12 @@ export function RecordingPlayer({
   const [held, setHeld] = useState(true)
   const [presented, setPresented] = useState(false)
   const [showHoldSpinner, setShowHoldSpinner] = useState(false)
-  const [slideGaveUp, setSlideGaveUp] = useState(false)
   const heldRef = useRef(true)
-  const pdfFailuresRef = useRef(0)
   const presentedRef = useRef(false)
   const resumeAfterHoldRef = useRef(false)
   const seekTargetRef = useRef<number | null>(null)
   const captureStageRef = useRef<() => void>(() => undefined)
-  const [failedPdfUrl, setFailedPdfUrl] = useState<string | null>(null)
+  const [, setFailedPdfUrl] = useState<string | null>(null)
   const [pipFailed, setPipFailed] = useState(false)
   const [hoverPreview, setHoverPreview] = useState<{ x: number; time: number } | null>(null)
   const [scrubbing, setScrubbing] = useState(false)
@@ -247,7 +245,8 @@ export function RecordingPlayer({
   // Slides follow the audio language only. A missing deck never falls back to another language.
   const slideRef = slideDocuments[selectedLocale] ?? null
   const pdfUrl = useResolvedPdfUrl(slideRef)
-  const pdfUsable = pdfUrl !== null && failedPdfUrl !== pdfUrl
+  // A failed slide load is retried; it must not hide a painted slide or the hold.
+  const pdfUsable = pdfUrl !== null
 
   // スライド描画の目標幅（デバイスピクセル、上限あり）
   const renderWidth = Math.min(
@@ -264,7 +263,8 @@ export function RecordingPlayer({
     paintedSlide.page === activeSlidePage
   // Keep the last painted slide on the canvas; the hold layer covers any mismatch.
   const slideVisible = paintedSlide !== null && pdfUsable && slideOnScreen
-  const slideSettled = !slideOnScreen || slidePainted || slideGaveUp
+  // A slide that has not loaded keeps the last complete picture covered.
+  const slideSettled = !slideOnScreen || slidePainted
 
   // ---- imperative seek ----
   const beginHold = useCallback(() => {
@@ -777,8 +777,6 @@ export function RecordingPlayer({
           .catch(() => {
             if (cancelled) return
             setFailedPdfUrl(pdfUrl)
-            pdfFailuresRef.current += 1
-            if (pdfFailuresRef.current >= 4) setSlideGaveUp(true)
             window.setTimeout(() => {
               setFailedPdfUrl((failed) => (failed === pdfUrl ? null : failed))
               setPdfAttempt((n) => n + 1)
@@ -786,17 +784,30 @@ export function RecordingPlayer({
           })
       }
 
-      // 隣接ページと次のスライドキューのページを先読み
-      const upcoming = recording.slideTimeline
-        .filter((seg) => seg.start > currentTime)
-        .slice(0, 2)
-        .map((seg) => seg.page)
-      const prefetch = new Set<number>([activeSlidePage - 1, activeSlidePage + 1, ...upcoming])
-      prefetch.delete(activeSlidePage)
-      for (const p of prefetch) {
-        if (p < 1) continue
-        if (getCachedSlidePage(pdfUrl, p, renderWidth)) continue
-        renderSlidePage(pdfUrl, p, renderWidth).catch(() => undefined)
+      const prefetchNext = () => {
+        if (cancelled || activeSlidePage === null) return
+        const upcoming: number[] = []
+        for (const seg of recording.slideTimeline) {
+          if (
+            seg.start > currentTime &&
+            !upcoming.includes(seg.page) &&
+            seg.page !== activeSlidePage
+          ) {
+            upcoming.push(seg.page)
+          }
+          if (upcoming.length >= 2) break
+        }
+        for (const p of upcoming) {
+          if (p < 1) continue
+          if (getCachedSlidePage(pdfUrl, p, renderWidth)) continue
+          renderSlidePage(pdfUrl, p, renderWidth).catch(() => undefined)
+        }
+      }
+      if (getCachedSlidePage(pdfUrl, activeSlidePage, renderWidth)) prefetchNext()
+      else {
+        void renderSlidePage(pdfUrl, activeSlidePage, renderWidth)
+          .then(() => prefetchNext())
+          .catch(() => undefined)
       }
     }
     return () => {
@@ -834,7 +845,6 @@ export function RecordingPlayer({
     }
     const check = () => {
       const v = videoRef.current
-      if (slideGaveUp) return
       if (!v || mediaError) {
         if (mediaError && slideSettled) release()
         return
@@ -860,7 +870,6 @@ export function RecordingPlayer({
     videoUrl,
     activeSlidePage,
     currentTime,
-    slideGaveUp,
     completeVideoRetry,
     saveVideoFrame,
   ])
@@ -869,8 +878,8 @@ export function RecordingPlayer({
   useEffect(() => {
     if (!presentedRef.current || heldRef.current) return
     // eslint-disable-next-line react-you-might-not-need-an-effect/no-event-handler -- holds the picture when the slide for the new time is not drawn yet
-    if (slideOnScreen && !slidePainted && !slideGaveUp) beginHold()
-  }, [activeSlidePage, slideOnScreen, slidePainted, slideGaveUp, beginHold, pdfUrl])
+    if (slideOnScreen && !slidePainted) beginHold()
+  }, [activeSlidePage, slideOnScreen, slidePainted, beginHold, pdfUrl])
 
   useLayoutEffect(() => {
     return () => {
@@ -1283,7 +1292,13 @@ export function RecordingPlayer({
           <p className="max-w-md text-xs text-white/60">
             {t('recording_media_unavailable_description')}
           </p>
-          <Button type="button" size="sm" variant="outline" onClick={retryUnavailable}>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="border-white bg-white text-neutral-900 hover:bg-neutral-200 hover:text-neutral-900"
+            onClick={retryUnavailable}
+          >
             {t('recording_media_try_again')}
           </Button>
         </div>
@@ -1323,7 +1338,7 @@ export function RecordingPlayer({
           (held ? 'opacity-100' : 'opacity-0')
         }
       />
-      {((held && (showHoldSpinner || !presented)) || retrying) && !slideGaveUp && !mediaError && (
+      {((held && (showHoldSpinner || !presented)) || retrying) && !mediaError && (
         <div
           data-testid="stage-hold-spinner"
           className="pointer-events-none absolute inset-0 z-40 flex items-center justify-center"
@@ -1331,28 +1346,6 @@ export function RecordingPlayer({
           <span className="size-9 animate-spin rounded-full border-[3px] border-white/30 border-t-white" />
         </div>
       )}
-      {slideGaveUp && (
-        <div
-          data-testid="stage-slide-error"
-          className="absolute inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-neutral-900/90 text-white"
-        >
-          <p className="text-sm">{t('recording_media_unavailable_title')}</p>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            onClick={() => {
-              setSlideGaveUp(false)
-              pdfFailuresRef.current = 0
-              setFailedPdfUrl(null)
-              setPdfAttempt((n) => n + 1)
-            }}
-          >
-            {t('errors_retry_button')}
-          </Button>
-        </div>
-      )}
-
       {/* Layer 3: スライドに重なる話者枠だけ、元動画の同じ位置へ描き戻す */}
       {speakerBox && !mediaError && !pipFailed && speakerOverlapsSlide && (
         <canvas

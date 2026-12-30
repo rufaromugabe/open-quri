@@ -1,5 +1,6 @@
 """Composition Root - アプリケーションエントリーポイント"""
 
+import mimetypes
 import sqlite3
 import sys
 from pathlib import Path
@@ -39,6 +40,9 @@ from src.presentation.rest.recordings import router as recordings_router
 from src.presentation.rest.threads import router as threads_router
 from src.presentation.rest.users import router as users_router
 from src.presentation.streaming.chat import router as chat_router
+
+mimetypes.add_type("video/mp4", ".m4s")
+mimetypes.add_type("application/vnd.apple.mpegurl", ".m3u8")
 
 _EXAMPLE_MODEL_NAMES: dict[LlmProviderName, str] = {
     "openai": "gpt-5.6-luna",
