@@ -559,11 +559,8 @@ class RecordingCitationEngine:
             doc.media_type == RECORDING_MEDIA_TYPE and doc.document_type == "link"
             for doc in [*emitted, *finished]
         )
-        if not has_recording:
-            finished = [
-                *finished,
-                *self._recover(tool_texts, text, message, resolved_scope),
-            ]
+        if not has_recording and not emitted and not finished:
+            finished = self._recover(tool_texts, text, message, resolved_scope)
         if answer_says_not_covered(text):
             finished = [
                 doc
