@@ -844,7 +844,7 @@ export function RecordingPlayer({
     if (shownWidth * canvasDpr() <= sourceWidth + 1) return
     let cancelled = false
     const page = activeSlidePage
-    const drawSharp = (sharp: RenderedSlidePage | null) => {
+    const drawSharp = (sharp: HTMLCanvasElement | null) => {
       if (cancelled || !sharp || sharp.width <= sourceWidth) return false
       const painted = paintedRef.current
       if (!painted || painted.url !== pdfUrl || painted.page !== page) return false
