@@ -78,12 +78,18 @@ asr_image = (
 
 tts_image = (
     modal.Image.from_registry("nvidia/cuda:12.8.0-devel-ubuntu22.04", add_python="3.11")
-    .apt_install("ffmpeg", "git", "git-lfs", "build-essential")
+    .apt_install("ffmpeg", "git", "git-lfs", "build-essential", "curl")
     .pip_install("uv", "huggingface_hub", "numpy", "fastapi[standard]")
     .run_commands(
         f"git clone --filter=blob:none https://github.com/index-tts/index-tts.git {INDEXTTS_ROOT}",
         f"cd {INDEXTTS_ROOT} && git checkout {INDEXTTS_COMMIT}",
         f"cd {INDEXTTS_ROOT} && uv sync --frozen",
+        # IndexTTS no longer ships its example voices in git; fetch the stock voices
+        # used for speakers without enough clean speech, at image build time (CPU).
+        f"mkdir -p {INDEXTTS_ROOT}/examples && cd {INDEXTTS_ROOT}/examples && "
+        "for n in 01 02 03 04 05 06 07 08 09 11 12; do "
+        "curl -fsSL -o voice_$n.wav "
+        "https://huggingface.co/spaces/IndexTeam/IndexTTS-2-Demo/resolve/main/examples/voice_$n.wav; done",
         CLEAR_VOLUME_MOUNTS,
     )
     # Match the huggingface-hub and numpy versions IndexTTS expects.
@@ -253,11 +259,11 @@ class TtsWorker:
         if venv.exists() and str(venv) not in sys.path:
             sys.path.append(str(venv))
         self.engine = IndexEngine(weights, cfg)
-        examples = Path(INDEXTTS_ROOT) / "examples"
-        cached = Path(MODEL_DIR) / "indextts-examples"
-        if examples.exists() and not cached.exists():
-            shutil.copytree(examples, cached)
-        self.examples = cached if cached.exists() else examples
+        from quri_gpu.tts_engine import prepare_stock_voices
+
+        self.examples = prepare_stock_voices(
+            Path(INDEXTTS_ROOT) / "examples", Path(MODEL_DIR) / "indextts-examples"
+        )
         _commit_models_if_grown(before)
 
     @modal.method()

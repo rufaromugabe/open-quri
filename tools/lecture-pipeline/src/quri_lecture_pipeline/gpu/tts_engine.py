@@ -229,6 +229,41 @@ def ensure_weights(model_dir: Path) -> Path:
     return cfg
 
 
+STOCK_VOICE_NUMBERS = (1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12)
+STOCK_VOICE_URL = "https://huggingface.co/spaces/IndexTeam/IndexTTS-2-Demo/resolve/main/examples"
+
+
+def _has_stock_voices(folder: Path) -> bool:
+    return (folder / "voice_01.wav").is_file()
+
+
+def prepare_stock_voices(image_examples: Path, cached: Path) -> Path:
+    """Folder holding the stock voices (voice_01.wav ...).
+
+    IndexTTS no longer ships example voices in git, so the image folder can be
+    empty and an earlier run may have cached that empty folder on the Volume.
+    Prefer whichever folder has the voices, copy them onto the Volume, and only
+    download them if neither has them.
+    """
+    import shutil
+
+    if _has_stock_voices(cached):
+        return cached
+    cached.mkdir(parents=True, exist_ok=True)
+    if _has_stock_voices(image_examples):
+        for wav in sorted(image_examples.glob("voice_*.wav")):
+            shutil.copy2(wav, cached / wav.name)
+        return cached
+    import urllib.request
+
+    for number in STOCK_VOICE_NUMBERS:
+        name = f"voice_{number:02d}.wav"
+        urllib.request.urlretrieve(f"{STOCK_VOICE_URL}/{name}", cached / name)
+    if not _has_stock_voices(cached):
+        raise RuntimeError("Stock voices could not be prepared.")
+    return cached
+
+
 def stock_voice_path(examples: Path, stock: int) -> Path:
     names = [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12]
     number = names[(max(1, int(stock)) - 1) % len(names)]

@@ -312,10 +312,53 @@ def parse_dub_lang(value: str | None) -> list[str] | None:
     return [code.strip() for code in value.split(",") if code.strip()]
 
 
+def _export_hls_quietly(bundle: Path) -> None:
+    """Add the HLS folder after export; a failure leaves the MP4 fallback in place."""
+    from .hls_export import HlsExportError, export_hls
+
+    if not (bundle / "recording.json").is_file():
+        return
+    try:
+        report = export_hls(bundle)
+    except (HlsExportError, OSError) as exc:
+        print(f"Warning: HLS export skipped: {exc}", file=sys.stderr)
+        return
+    for problem in report.get("problems", []):
+        print(f"Warning: HLS export: {problem}", file=sys.stderr)
+    print(f"Exported HLS -> {bundle / 'hls'}")
+
+
+def hls_command(argv: list[str]) -> int:
+    """Package an exported bundle as byte-range fMP4 HLS (hls/ folder)."""
+    from .hls_export import HlsExportError, export_hls
+
+    parser = argparse.ArgumentParser(
+        prog="quri-lecture-pipeline hls",
+        description="Write byte-range fMP4 HLS playlists for a recording bundle.",
+    )
+    parser.add_argument("bundle", type=Path, help="Bundle directory containing recording.json")
+    parser.add_argument(
+        "--crf", type=int, default=23, help="x264 CRF when the picture is re-encoded"
+    )
+    parser.add_argument(
+        "--reencode", action="store_true", help="Re-encode even when keyframes allow copying"
+    )
+    args = parser.parse_args(argv)
+    try:
+        report = export_hls(args.bundle, crf=args.crf, force_reencode=args.reencode)
+    except HlsExportError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    print(json.dumps(report, indent=2))
+    return 1 if report.get("problems") else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv and argv[0] == "ingest-quri":
         return ingest_quri(argv[1:])
+    if argv and argv[0] == "hls":
+        return hls_command(argv[1:])
     if argv and argv[0] == "dub":
         from .dub import dub
 
@@ -354,6 +397,7 @@ def main(argv: list[str] | None = None) -> int:
     bundle = _detect_bundle_layout(bundle, args.out, args.source_lang, timeline)
     out_file = export_recording_bundle(bundle, args.out)
     print(f"Exported {len(bundle.lines)} lines across {bundle.availableLocales} -> {out_file}")
+    _export_hls_quietly(args.out)
     return 0
 
 
@@ -555,6 +599,7 @@ def ingest_quri(argv: list[str], *, http_client=None, zoom_client=None) -> int:
         _write_sources(args, sources, slide_docs)
         print(f"Exported {len(bundle.lines)} lines across {bundle.availableLocales} -> {out_file}")
         print(f"Media tracks: {', '.join(bundle.media)}")
+        _export_hls_quietly(args.out)
         return 0
 
     vtt_path: Path | None = args.vtt or find_fixture_vtt(args.fixture_dir)
@@ -595,6 +640,7 @@ def ingest_quri(argv: list[str], *, http_client=None, zoom_client=None) -> int:
     out_file = export_recording_bundle(bundle, args.out)
     _write_sources(args, sources, slide_docs)
     print(f"Exported {len(bundle.lines)} lines across {bundle.availableLocales} -> {out_file}")
+    _export_hls_quietly(args.out)
     return 0
 
 

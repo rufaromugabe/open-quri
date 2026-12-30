@@ -7,7 +7,7 @@ Environment:
   VERTEX_SA_JSON                 Vertex service-account JSON (or GOOGLE_APPLICATION_CREDENTIALS)
   GOOGLE_CLOUD_PROJECT           Vertex project (default: the service account's project)
   QURI_VERTEX_LOCATION           Vertex location (default global)
-  QURI_VERTEX_MODEL              Vertex model (default gemini-2.5-flash)
+  QURI_VERTEX_MODEL              Vertex model (default gemini-3-flash-preview)
   QURI_TRANSLATE_BATCH           cues per request (default 60)
 """
 
@@ -213,6 +213,11 @@ def _response_text(payload: dict) -> str:
     return "".join(p.get("text", "") for p in parts if not p.get("thought"))
 
 
+# gemini-2.5-flash is no longer served to every Vertex project (404), so the
+# Vertex fallback uses a current Flash model unless QURI_VERTEX_MODEL is set.
+DEFAULT_VERTEX_MODEL = "gemini-3-flash-preview"
+
+
 class GeminiClient:
     """AI Studio first; falls back to Vertex AI when AI Studio is unavailable."""
 
@@ -221,7 +226,7 @@ class GeminiClient:
         if backend not in ("auto", "ai-studio", "vertex"):
             raise TranslationError("QURI_TRANSLATE_BACKEND must be auto, ai-studio or vertex.")
         self.model = os.environ.get("QURI_GEMINI_MODEL") or model
-        self.vertex_model = os.environ.get("QURI_VERTEX_MODEL") or model
+        self.vertex_model = os.environ.get("QURI_VERTEX_MODEL") or DEFAULT_VERTEX_MODEL
         self._allow_fallback = backend == "auto" and vertex_configured()
         has_key = bool(os.environ.get("GEMINI_API_KEY"))
         if backend == "vertex" or (not has_key and self._allow_fallback):
