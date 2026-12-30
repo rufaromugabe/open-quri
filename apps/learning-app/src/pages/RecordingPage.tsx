@@ -18,21 +18,11 @@ export default function RecordingPage() {
   }>()
 
   const {
-    selectedLocale,
-    selectedSlideLocale,
     captionMode,
     playbackRate,
-    followSlides,
-    slideViewMode,
-    showSourceInline,
     searchQuery,
-    setSelectedLocale,
-    setSelectedSlideLocale,
     setCaptionMode,
     setPlaybackRate,
-    setFollowSlides,
-    setSlideViewMode,
-    setShowSourceInline,
     setSearchQuery,
     reset,
   } = useRecordingStore()
@@ -95,45 +85,25 @@ export default function RecordingPage() {
     )
   }
 
-  const effectiveLocale =
-    selectedLocale && recording.availableLocales.includes(selectedLocale)
-      ? selectedLocale
-      : resolveRecordingLocale(displayLocale, recording.availableLocales, recording.sourceLocale)
-
-  const slideLocales = Object.keys(recording.slides?.documents ?? {})
-  const effectiveSlideLocale =
-    selectedSlideLocale && slideLocales.includes(selectedSlideLocale)
-      ? selectedSlideLocale
-      : resolveRecordingLocale(effectiveLocale, slideLocales, recording.sourceLocale)
-
-  const handleSelectLocale = (nextLocale: string) => {
-    setSelectedLocale(nextLocale)
-    if (slideLocales.includes(nextLocale)) {
-      setSelectedSlideLocale(nextLocale)
-    }
-  }
+  // One language for audio, slides, captions and transcript: Quri's display language.
+  const locale = resolveRecordingLocale(
+    displayLocale,
+    recording.availableLocales,
+    recording.sourceLocale
+  )
 
   return (
     <RecordingScreen
       lectureTitle={lecture?.title ?? lectureSlug}
       lectureTitleLocale={lecture?.title_locale}
       recording={recording}
-      selectedLocale={effectiveLocale}
-      selectedSlideLocale={effectiveSlideLocale}
+      selectedLocale={locale}
       captionMode={captionMode}
       playbackRate={playbackRate}
-      followSlides={followSlides}
-      slideViewMode={slideViewMode}
-      showSourceInline={showSourceInline}
       searchQuery={searchQuery}
       onBack={handleBack}
-      onSelectLocale={handleSelectLocale}
-      onSelectSlideLocale={setSelectedSlideLocale}
       onCaptionModeChange={setCaptionMode}
       onPlaybackRateChange={setPlaybackRate}
-      onToggleFollowSlides={setFollowSlides}
-      onSlideViewModeChange={setSlideViewMode}
-      onToggleShowSourceInline={setShowSourceInline}
       onSearchQueryChange={setSearchQuery}
     />
   )

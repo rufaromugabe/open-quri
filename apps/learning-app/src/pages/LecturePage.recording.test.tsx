@@ -1,13 +1,18 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import LecturePage from './LecturePage'
 import { TestApiProvider } from '@/test/api-test-utils'
+import { isMaterialCardLayoutEnabled } from '@/lib/materialCardLayoutFlag'
 import { useLocaleStore } from '@/stores/localeStore'
 import { buildDemoRecording } from '@/mocks/handlers/recordings'
 
 const mockApiGet = vi.fn()
+
+vi.mock('@/lib/materialCardLayoutFlag', () => ({
+  isMaterialCardLayoutEnabled: vi.fn(() => false),
+}))
 
 vi.mock('@/lib/api', () => ({
   api: {
@@ -67,6 +72,10 @@ function renderLecturePage() {
         <MemoryRouter initialEntries={['/courses/llm-2026s/lectures/lecture-01']}>
           <Routes>
             <Route path="/courses/:courseSlug/lectures/:lectureSlug" element={<LecturePage />} />
+            <Route
+              path="/courses/:courseSlug/lectures/:lectureSlug/recording"
+              element={<div>Built-in recording player</div>}
+            />
           </Routes>
         </MemoryRouter>
       </TestApiProvider>
@@ -96,6 +105,8 @@ describe('LecturePage recording link', () => {
   })
 
   afterEach(() => {
+    vi.mocked(isMaterialCardLayoutEnabled).mockReturnValue(false)
+    vi.restoreAllMocks()
     useLocaleStore.setState({ locale: 'ja' })
   })
 
@@ -131,4 +142,189 @@ describe('LecturePage recording link', () => {
       screen.queryByRole('region', { name: /recording|enregistrement/i })
     ).not.toBeInTheDocument()
   })
+})
+
+describe('LecturePage with a recording listed in the materials', () => {
+  const recordingPath = '/courses/llm-2026s/lectures/lecture-01/recording'
+  const base = {
+    thumbnail_url: null,
+    indexing_status: 'skipped',
+    document: null,
+    downloadable: false,
+    revised_at: '2024-01-01T00:00:00Z',
+  }
+  const materials = [
+    {
+      ...base,
+      id: 'rec',
+      title: 'Lecture Recording',
+      document_type: 'link',
+      file_type: null,
+      external_url: 'https://example.com/original-recording',
+    },
+    {
+      ...base,
+      id: 'pdf',
+      title: 'Lecture slides',
+      document_type: 'file',
+      file_type: 'pdf',
+      external_url: null,
+    },
+    {
+      ...base,
+      id: 'ref',
+      title: 'Reference',
+      document_type: 'link',
+      file_type: null,
+      external_url: 'https://example.com/reference',
+    },
+  ]
+
+  function setup(hasRecording = true) {
+    mockApiGet.mockImplementation((url: string) => {
+      if (url === '/v1/courses/{course_slug}') return Promise.resolve(mockResponse(mockCourse))
+      if (url === '/v1/courses/{course_slug}/lectures/{lecture_slug}')
+        return Promise.resolve(mockResponse(mockLecture))
+      if (url === '/v1/courses/{course_slug}/lectures/{lecture_slug}/materials')
+        return Promise.resolve(mockResponse(materials))
+      if (url === '/v1/threads') return Promise.resolve(mockResponse({ threads: [] }))
+      if (url === '/v1/courses/{course_slug}/lectures/{lecture_slug}/recording') {
+        if (!hasRecording)
+          return Promise.resolve({
+            data: undefined,
+            error: { detail: 'Not Found' },
+            response: new Response(null, { status: 404 }),
+          })
+        const recording = buildDemoRecording('llm-2026s', 'lecture-01')
+        return Promise.resolve(
+          mockResponse({
+            ...recording,
+            availableLocales: ['ja', 'en'],
+            duration: 3600,
+            media: { ja: recording.media.ja, en: recording.media.en },
+          })
+        )
+      }
+      return Promise.resolve(mockResponse(null))
+    })
+    return renderLecturePage()
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    useLocaleStore.setState({ locale: 'en' })
+  })
+
+  afterEach(() => {
+    vi.mocked(isMaterialCardLayoutEnabled).mockReturnValue(false)
+    vi.restoreAllMocks()
+    useLocaleStore.setState({ locale: 'ja' })
+  })
+
+  it.each([
+    [false, 'en'],
+    [true, 'en'],
+    [false, 'ja'],
+    [true, 'ja'],
+  ] as const)(
+    'shows the recording card above the materials (layout=%s, locale=%s)',
+    async (layout, locale) => {
+      vi.mocked(isMaterialCardLayoutEnabled).mockReturnValue(layout)
+      useLocaleStore.setState({ locale })
+      const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+      setup()
+
+      const link = await screen.findByRole('link', { name: 'Lecture Recording' })
+      await waitFor(() => expect(link).toHaveAttribute('href', recordingPath))
+      {
+        const watch = await screen.findByRole('button', {
+          name: locale === 'ja' ? '録画を視聴' : 'Watch recording',
+        })
+        const card = watch.closest('section')!
+        expect(card).toHaveTextContent(/60/)
+        expect(card).toHaveAttribute(
+          'aria-label',
+          locale === 'ja' ? '講義録画' : 'Lecture recording'
+        )
+        expect(card).toHaveTextContent(
+          locale === 'ja'
+            ? 'この講義を自分の言語で視聴できます。'
+            : 'Watch this lecture in your language.'
+        )
+        expect(card.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+        expect(link).not.toHaveAttribute('target')
+        const reference = screen.getByRole('link', { name: 'Reference' })
+        expect(reference).toHaveAttribute('href', 'https://example.com/reference')
+        expect(reference).toHaveAttribute('target', '_blank')
+        const slides = screen.getAllByText('Lecture slides')[0]!
+        expect(link.compareDocumentPosition(slides) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+        fireEvent.click(watch)
+        expect(await screen.findByText('Built-in recording player')).toBeInTheDocument()
+        expect(open).not.toHaveBeenCalled()
+      }
+    }
+  )
+
+  it.each([false, true])(
+    'opens the first recording material in the same tab (layout=%s)',
+    async (layout) => {
+      vi.mocked(isMaterialCardLayoutEnabled).mockReturnValue(layout)
+      const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+      setup()
+      const link = await screen.findByRole('link', { name: 'Lecture Recording' })
+      await waitFor(() => expect(link).toHaveAttribute('href', recordingPath))
+      expect(link).not.toHaveAttribute('target')
+
+      const event = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 })
+      fireEvent(link, event)
+      expect(event.defaultPrevented).toBe(true)
+      expect(await screen.findByText('Built-in recording player')).toBeInTheDocument()
+      expect(open).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each([
+    [false, 'fr'],
+    [true, 'fr'],
+    [false, 'es'],
+    [true, 'ar'],
+    [false, 'hi'],
+  ] as const)(
+    'keeps the existing rule when the display language has no video (layout=%s, locale=%s)',
+    async (layout, locale) => {
+      vi.mocked(isMaterialCardLayoutEnabled).mockReturnValue(layout)
+      useLocaleStore.setState({ locale })
+      setup()
+      const link = await screen.findByRole('link', { name: 'Lecture Recording' })
+      await waitFor(() =>
+        expect(mockApiGet).toHaveBeenCalledWith(
+          '/v1/courses/{course_slug}/lectures/{lecture_slug}/recording',
+          expect.anything()
+        )
+      )
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      expect(link).toHaveAttribute('href', 'https://example.com/original-recording')
+      expect(link).toHaveAttribute('target', '_blank')
+      expect(screen.queryByRole('region')).not.toBeInTheDocument()
+    }
+  )
+
+  it.each([false, true])(
+    'keeps the external recording link when there is no built-in recording (layout=%s)',
+    async (layout) => {
+      vi.mocked(isMaterialCardLayoutEnabled).mockReturnValue(layout)
+      setup(false)
+      const link = await screen.findByRole('link', { name: 'Lecture Recording' })
+      await waitFor(() =>
+        expect(mockApiGet).toHaveBeenCalledWith(
+          '/v1/courses/{course_slug}/lectures/{lecture_slug}/recording',
+          expect.anything()
+        )
+      )
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      expect(screen.queryByRole('button', { name: 'Watch recording' })).not.toBeInTheDocument()
+      expect(link).toHaveAttribute('href', 'https://example.com/original-recording')
+      expect(link).toHaveAttribute('target', '_blank')
+    }
+  )
 })

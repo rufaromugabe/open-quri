@@ -26,10 +26,8 @@ describe('RecordingScreen', () => {
     useLocaleStore.setState({ locale: 'en' })
   })
 
-  it('lists all 6 locales in playback switcher and supports switching & opening slide comparison', () => {
+  it('has no player language selectors', () => {
     const demo = buildDemoRecording('ai-basics', 'lecture-01')
-    const onSelectLocale = vi.fn()
-    const onSlideViewModeChange = vi.fn()
     const onBack = vi.fn()
 
     renderWithProviders(
@@ -37,32 +35,27 @@ describe('RecordingScreen', () => {
         lectureTitle="Lecture 1: Multimodal RAG"
         recording={demo}
         selectedLocale="en"
-        selectedSlideLocale="en"
         captionMode="selected"
         playbackRate={1}
-        followSlides={true}
-        slideViewMode="single"
-        showSourceInline={false}
         searchQuery=""
         onBack={onBack}
-        onSelectLocale={onSelectLocale}
-        onSelectSlideLocale={vi.fn()}
         onCaptionModeChange={vi.fn()}
         onPlaybackRateChange={vi.fn()}
-        onToggleFollowSlides={vi.fn()}
-        onSlideViewModeChange={onSlideViewModeChange}
-        onToggleShowSourceInline={vi.fn()}
         onSearchQueryChange={vi.fn()}
       />
     )
 
-    const langSelect = screen.getByLabelText('Playback language') as HTMLSelectElement
-    expect(langSelect.options.length).toBe(6)
-    fireEvent.change(langSelect, { target: { value: 'hi' } })
-    expect(onSelectLocale).toHaveBeenCalledWith('hi')
+    expect(screen.queryByLabelText('Playback language')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Slide language')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Show original.*\(/ })).not.toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: /Compare slides/i }))
-    expect(onSlideViewModeChange).toHaveBeenCalledWith('side-by-side')
+    expect(screen.queryByRole('button', { name: /compare/i })).not.toBeInTheDocument()
+
+    const stage = screen.getByTestId('unified-recording-stage')
+    const transcript = screen.getByRole('region', { name: 'Transcript' })
+    expect(
+      stage.compareDocumentPosition(transcript) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
 
     fireEvent.keyDown(window, { key: 'Escape' })
     expect(onBack).toHaveBeenCalled()

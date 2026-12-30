@@ -113,10 +113,22 @@ function LectureContent({ courseSlug, lectureSlug }: { courseSlug: string; lectu
     { enabled: !quizDisabled }
   )
 
+  const recordingPath = `/courses/${courseSlug}/lectures/${lectureSlug}/recording`
+  const hasRecording =
+    !!recordingData &&
+    typeof recordingData.duration === 'number' &&
+    hasRecordingMediaForLocale(recordingData.media, locale)
+  // 先頭の項目が録画リンクで、この講義に再生できる録画があるときは、リンク先を内蔵プレーヤーにする。
+  const firstMaterial = (materialsData ?? [])[0]
+  const recordingListedAsMaterial =
+    !!firstMaterial &&
+    firstMaterial.document_type === 'link' &&
+    /recording|録画|アーカイブ/i.test(firstMaterial.title)
+
   // 教材一覧をマッピング
   const materials: MaterialItem[] = useMemo(
     () =>
-      (materialsData ?? []).map((m) => {
+      (materialsData ?? []).map((m, index) => {
         // 一覧は 1 教材につき 1 件で、設定言語に応じて選ばれたドキュメントの値を表示する
         const selected = selectedMaterialDocument(m)
         return {
@@ -127,13 +139,16 @@ function LectureContent({ courseSlug, lectureSlug }: { courseSlug: string; lectu
           fileType: m.file_type ?? null,
           thumbnailUrl: m.thumbnail_url ?? null,
           description: fileTypeLabel(m.document_type, m.file_type, t),
-          externalUrl: m.external_url ?? null,
+          externalUrl:
+            index === 0 && hasRecording && recordingListedAsMaterial
+              ? recordingPath
+              : (m.external_url ?? null),
           isIndexingSkipped: m.indexing_status === 'skipped',
           displayedRevisedAt: displayedRevisedAt(m),
           downloadable: m.downloadable,
         }
       }),
-    [materialsData, t]
+    [materialsData, t, hasRecording, recordingListedAsMaterial, recordingPath]
   )
 
   // 受験サマリをマッピング（未受験または取得失敗時は null）
@@ -235,6 +250,9 @@ function LectureContent({ courseSlug, lectureSlug }: { courseSlug: string; lectu
   }
 
   const handleLinkMaterialClick = (material: MaterialItem) => {
+    if (material.externalUrl === recordingPath && hasRecording) {
+      navigate(recordingPath)
+    }
     trackEvent('material_link_open', {
       screen_name: 'lecture_detail',
       material_id: material.id,
@@ -255,13 +273,7 @@ function LectureContent({ courseSlug, lectureSlug }: { courseSlug: string; lectu
       titleLocale={lecture.title_locale}
       promptSuggestions={recommendedQuestions}
       materials={materials}
-      recordingSummary={
-        recordingData &&
-        typeof recordingData.duration === 'number' &&
-        hasRecordingMediaForLocale(recordingData.media, locale)
-          ? { duration: recordingData.duration }
-          : null
-      }
+      recordingSummary={hasRecording ? { duration: recordingData!.duration } : null}
       onRecordingClick={() => navigate(`/courses/${courseSlug}/lectures/${lectureSlug}/recording`)}
       quizSummary={quizSummary}
       quizSessions={quizSessions}

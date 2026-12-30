@@ -1,3 +1,4 @@
+import { UTOKYO_COURSE } from '../data/utokyo-ocw'
 import { seededDemoRecording } from '../data/seeded-demo-recording'
 import { http, HttpResponse } from 'msw'
 import type { components } from '@quri/contracts/types'
@@ -199,6 +200,9 @@ export const recordingsHandlers = [
     const courseSlug = String(params.courseSlug ?? '')
     const lectureSlug = String(params.lectureSlug ?? '')
     if (!courseSlug || !lectureSlug) {
+      return HttpResponse.json({ detail: 'Recording not found' }, { status: 404 })
+    }
+    if (courseSlug === UTOKYO_COURSE) {
       return HttpResponse.json({ detail: 'Recording not found' }, { status: 404 })
     }
     if (courseSlug === 'openquri-demo' && lectureSlug === 'demo-lecture') {

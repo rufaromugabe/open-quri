@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, act } from '@testing-library/react'
+import { render, screen, fireEvent, act, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import createQueryClient from 'openapi-react-query'
 import { ApiProvider } from '@/lib/api-context'
@@ -7,7 +7,7 @@ import { api } from '@/lib/api'
 import { useLocaleStore } from '@/stores/localeStore'
 import { buildDemoRecording } from '@/mocks/handlers/recordings'
 import { RecordingScreen } from '@/components/screen/recording/recording-screen'
-import type { LectureRecording, SlideViewMode } from '@/features/lecture-recording'
+import type { LectureRecording } from '@/features/lecture-recording'
 
 vi.mock('@quri/material-viewer', () => ({
   PdfViewer: ({ url, initialPage }: { url: string; initialPage?: number }) => (
@@ -45,17 +45,14 @@ function renderWithProviders(ui: React.ReactElement) {
 interface Options {
   recording?: LectureRecording
   selectedLocale?: string
-  slideViewMode?: SlideViewMode
   captionMode?: 'off' | 'selected' | 'source'
 }
 
 function renderScreen(opts: Options = {}) {
   const recording = opts.recording ?? buildDemoRecording('ai-basics', 'lecture-01')
   const handlers = {
-    onSelectLocale: vi.fn(),
     onCaptionModeChange: vi.fn(),
     onPlaybackRateChange: vi.fn(),
-    onSlideViewModeChange: vi.fn(),
     onBack: vi.fn(),
   }
   const locale = opts.selectedLocale ?? 'en'
@@ -64,21 +61,12 @@ function renderScreen(opts: Options = {}) {
       lectureTitle="Lecture 1"
       recording={recording}
       selectedLocale={locale}
-      selectedSlideLocale={locale}
       captionMode={opts.captionMode ?? 'selected'}
       playbackRate={1}
-      followSlides={true}
-      slideViewMode={opts.slideViewMode ?? 'single'}
-      showSourceInline={false}
       searchQuery=""
       onBack={handlers.onBack}
-      onSelectLocale={handlers.onSelectLocale}
-      onSelectSlideLocale={vi.fn()}
       onCaptionModeChange={handlers.onCaptionModeChange}
       onPlaybackRateChange={handlers.onPlaybackRateChange}
-      onToggleFollowSlides={vi.fn()}
-      onSlideViewModeChange={handlers.onSlideViewModeChange}
-      onToggleShowSourceInline={vi.fn()}
       onSearchQueryChange={vi.fn()}
     />
   )
@@ -104,6 +92,14 @@ function withNoSlideGap(recording: LectureRecording): LectureRecording {
       line.start >= 30 && line.start < 40 ? { ...line, slidePage: null } : line
     ),
   }
+}
+
+async function releaseHold() {
+  const video = screen.getByTestId('stage-video') as HTMLVideoElement
+  Object.defineProperty(video, 'readyState', { value: 4, configurable: true })
+  await waitFor(() =>
+    expect(screen.getByTestId('stage-hold')).toHaveAttribute('data-held', 'false')
+  )
 }
 
 function seekVideo(time: number) {
@@ -144,8 +140,7 @@ describe('Unified recording stage', () => {
   it('renders a single unified stage with no slide side pane by default', () => {
     renderScreen()
     expect(screen.getByTestId('unified-recording-stage')).toBeInTheDocument()
-    expect(screen.queryByTestId('recording-compare-slides')).not.toBeInTheDocument()
-    expect(screen.queryByTestId('mock-pdf-viewer')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /compare/i })).not.toBeInTheDocument()
     const video = screen.getByTestId('stage-video')
     expect(video).not.toHaveAttribute('controls')
     expect(video).toHaveAttribute('crossorigin', 'anonymous')
@@ -198,8 +193,9 @@ describe('Unified recording stage', () => {
     expect(screen.getByTestId('stage-speaker-pip')).toHaveAttribute('data-visible', 'false')
   })
 
-  it('toggles play/pause from the controls and from clicking the stage', () => {
+  it('toggles play/pause from the controls and from clicking the stage', async () => {
     renderScreen()
+    await releaseHold()
     const video = screen.getByTestId('stage-video') as HTMLVideoElement
     const play = vi.spyOn(video, 'play').mockImplementation(async () => {
       fireEvent.play(video)
@@ -215,7 +211,7 @@ describe('Unified recording stage', () => {
     expect(play).toHaveBeenCalledTimes(2)
   })
 
-  it('supports keyboard shortcuts on the stage', () => {
+  it('supports keyboard shortcuts on the stage', async () => {
     renderScreen()
     const stage = screen.getByTestId('unified-recording-stage')
     const video = screen.getByTestId('stage-video') as HTMLVideoElement
@@ -234,6 +230,7 @@ describe('Unified recording stage', () => {
     expect(t).toBe(20)
     const pause = vi.spyOn(video, 'pause').mockImplementation(() => undefined)
     fireEvent.play(video)
+    await releaseHold()
     fireEvent.keyDown(stage, { key: 'k' })
     expect(pause).toHaveBeenCalled()
   })
@@ -268,10 +265,10 @@ describe('Unified recording stage', () => {
     expect(screen.queryByTestId('recording-caption-overlay')).not.toBeInTheDocument()
   })
 
-  it('switches playback language from the language pill', () => {
-    const { handlers } = renderScreen()
-    fireEvent.change(screen.getByLabelText('Playback language'), { target: { value: 'es' } })
-    expect(handlers.onSelectLocale).toHaveBeenCalledWith('es')
+  it('has no language menu in the player controls', () => {
+    renderScreen()
+    expect(screen.queryByLabelText('Playback language')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Slide language')).not.toBeInTheDocument()
   })
 
   it('requests fullscreen on the stage container', () => {
@@ -335,22 +332,6 @@ describe('Unified recording stage', () => {
     expect(pip.style.top).toBe(0.7 * 540 + 'px')
     expect(pip.style.width).toBe(0.25 * 960 + 'px')
     expect(pip.style.height).toBe(0.3 * 540 + 'px')
-  })
-
-  it('opens side-by-side comparison at the current slide page', async () => {
-    const { handlers, unmount } = renderScreen()
-    fireEvent.click(screen.getByRole('button', { name: /Compare slides/i }))
-    expect(handlers.onSlideViewModeChange).toHaveBeenCalledWith('side-by-side')
-    unmount()
-
-    renderScreen({ slideViewMode: 'side-by-side' })
-    act(() => {
-      seekVideo(50)
-    })
-    expect(screen.getByTestId('recording-compare-slides')).toBeInTheDocument()
-    const viewers = await screen.findAllByTestId('mock-pdf-viewer')
-    expect(viewers).toHaveLength(2)
-    for (const v of viewers) expect(v).toHaveAttribute('data-initial-page', '3')
   })
 
   it('locks landscape on fullscreen and unlocks when fullscreen ends', async () => {
@@ -447,13 +428,68 @@ describe('Unified recording stage', () => {
     expect(canvas).toHaveAttribute('data-visible', 'false')
   })
 
-  it('keeps the fullscreen button in the control bar and hides compare on small screens', () => {
+  it('keeps the fullscreen button in the control bar', () => {
     renderScreen()
     const fs = screen.getByTestId('stage-fullscreen')
     expect(fs.className).toContain('shrink-0')
     expect(screen.getByTestId('stage-controls')).toContainElement(fs)
-    const compare = screen.getByRole('button', { name: /Compare slides/i })
-    expect(compare.className).toContain('hidden')
-    expect(compare.className).toContain('sm:inline-flex')
+  })
+
+  it('uses a segment slide region when the segment has one, else the recording region', () => {
+    const recording: LectureRecording = {
+      ...buildDemoRecording('ai-basics', 'lecture-01'),
+      slideRegion: { x: 0.25, y: 0, width: 0.75, height: 0.75 },
+      slideTimeline: [
+        { start: 0, end: 10, page: 1, slideRegion: { x: 0, y: 0, width: 1, height: 1 } },
+        { start: 10, end: 90, page: 3 },
+      ],
+    }
+    renderScreen({ recording })
+    const slide = screen.getByTestId('stage-slide-canvas')
+    expect(slide.style.left).toBe('0px')
+    expect(slide.style.width).toBe('960px')
+    act(() => {
+      seekVideo(25)
+    })
+    const later = screen.getByTestId('stage-slide-canvas')
+    expect(later.style.left).toBe(0.25 * 960 + 'px')
+  })
+
+  it('shows the deck named by the segment for the selected language only', () => {
+    const base = buildDemoRecording('ai-basics', 'lecture-01')
+    const recording: LectureRecording = {
+      ...base,
+      slideTimeline: [
+        { start: 0, end: 10, page: 2, documents: { en: '/static/other-en.pdf' } },
+        { start: 10, end: 90, page: 3 },
+      ],
+    }
+    const first = renderScreen({ recording, selectedLocale: 'en' })
+    expect(screen.getByTestId('stage-slide-canvas')).toHaveAttribute('data-page', '2')
+    expect(screen.getByTestId('stage-slide-canvas')).toHaveAttribute('data-visible', 'true')
+    first.unmount()
+    renderScreen({ recording, selectedLocale: 'ja' })
+    const canvas = screen.getByTestId('stage-slide-canvas')
+    expect(canvas).toHaveAttribute('data-visible', 'false')
+  })
+
+  it('holds the whole picture instead of showing a black slide area while a slide is not ready', () => {
+    renderScreen()
+    const hold = screen.getByTestId('stage-hold')
+    expect(hold).toHaveAttribute('data-held', 'true')
+    expect(screen.queryByTestId('stage-slide-pending-cover')).not.toBeInTheDocument()
+  })
+
+  it('remembers a play tap made while the picture is held', async () => {
+    renderScreen()
+    expect(screen.getByTestId('stage-hold')).toHaveAttribute('data-held', 'true')
+    const video = screen.getByTestId('stage-video') as HTMLVideoElement
+    const play = vi.spyOn(video, 'play').mockImplementation(async () => {
+      fireEvent.play(video)
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Play' }))
+    expect(play).not.toHaveBeenCalled()
+    await releaseHold()
+    expect(play).toHaveBeenCalled()
   })
 })

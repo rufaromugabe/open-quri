@@ -4,8 +4,6 @@ export { RecordingPlayer } from './components/RecordingPlayer'
 export type { RecordingPlayerHandle, RecordingPlayerProps } from './components/RecordingPlayer'
 export { TranscriptPanel } from './components/TranscriptPanel'
 export type { TranscriptPanelProps } from './components/TranscriptPanel'
-export { SlidePane } from './components/SlidePane'
-export type { SlidePaneProps } from './components/SlidePane'
 export { useRecordingStore } from './stores/recordingStore'
 export {
   resolveRecordingLocale,
@@ -31,5 +29,4 @@ export type {
   RecordingSlideSegment,
   RecordingSpeakerBox,
   CaptionMode,
-  SlideViewMode,
 } from './types'

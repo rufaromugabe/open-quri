@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { FileText, Search, Sparkles } from 'lucide-react'
-import { Button } from '@quri/ui/button'
 import { Badge } from '@quri/ui/badge'
 import { Input } from '@quri/ui/input'
 import { useTranslation } from '@/i18n/messages'
@@ -14,9 +13,7 @@ export interface TranscriptPanelProps {
   selectedLocale: string
   sourceLocale: string
   currentTime: number
-  showSourceInline: boolean
   searchQuery: string
-  onToggleShowSourceInline: (show: boolean) => void
   onSearchQueryChange: (query: string) => void
   onSeekToLine: (line: RecordingTranscriptLine) => void
   onSelectSlidePage: (page: number) => void
@@ -28,9 +25,7 @@ export function TranscriptPanel({
   selectedLocale,
   sourceLocale,
   currentTime,
-  showSourceInline,
   searchQuery,
-  onToggleShowSourceInline,
   onSearchQueryChange,
   onSeekToLine,
   onSelectSlidePage,
@@ -92,7 +87,7 @@ export function TranscriptPanel({
       className="flex min-h-0 flex-1 flex-col rounded-xl border border-border bg-card overflow-hidden"
     >
       {/* ヘッダ: 検索 + 原文一括表示トグル */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2">
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-3 py-2">
         <div className="relative flex-1 min-w-[160px]">
           <Search className="pointer-events-none absolute start-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input
@@ -103,18 +98,6 @@ export function TranscriptPanel({
             className="h-8 ps-8 text-xs"
           />
         </div>
-        {isDifferentFromSource && (
-          <Button
-            type="button"
-            size="sm"
-            variant={showSourceInline ? 'secondary' : 'outline'}
-            onClick={() => onToggleShowSourceInline(!showSourceInline)}
-            className="h-8 text-xs shrink-0"
-          >
-            {showSourceInline ? t('recording_hide_original') : t('recording_show_original')} (
-            {getLocaleNativeLabel(sourceLocale)})
-          </Button>
-        )}
       </div>
 
       {/* 行リスト */}
@@ -132,9 +115,7 @@ export function TranscriptPanel({
             const sourceText = line.text[sourceLocale] ?? ''
             const isActive = line.idx === activeLineId
             const showOriginalRow =
-              isDifferentFromSource &&
-              sourceText.length > 0 &&
-              (showSourceInline || revealedIdx.has(line.idx))
+              isDifferentFromSource && sourceText.length > 0 && revealedIdx.has(line.idx)
 
             return (
               <div
@@ -151,7 +132,7 @@ export function TranscriptPanel({
                 }
               >
                 <div className="mb-1 flex flex-wrap items-center justify-between gap-1.5">
-                  <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                  <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-muted-foreground">
                     <button
                       type="button"
                       onClick={() => onSeekToLine(line)}
@@ -168,7 +149,7 @@ export function TranscriptPanel({
                     )}
                   </div>
 
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex max-w-full flex-wrap items-center gap-1.5">
                     {line.slidePage !== null && (
                       <button
                         type="button"
@@ -179,7 +160,7 @@ export function TranscriptPanel({
                         {t('recording_slide_page_chip', { page: line.slidePage })}
                       </button>
                     )}
-                    {isDifferentFromSource && sourceText.length > 0 && !showSourceInline && (
+                    {isDifferentFromSource && sourceText.length > 0 && (
                       <button
                         type="button"
                         onClick={() => toggleRowReveal(line.idx)}
@@ -198,7 +179,7 @@ export function TranscriptPanel({
                   onClick={() => onSeekToLine(line)}
                   lang={resolved.locale}
                   dir={resolved.direction}
-                  className="block w-full text-start text-sm leading-relaxed text-foreground"
+                  className="block w-full text-start text-sm leading-relaxed text-foreground [overflow-wrap:anywhere]"
                 >
                   {resolved.text}
                 </button>
@@ -207,7 +188,7 @@ export function TranscriptPanel({
                   <p
                     lang={sourceLocale}
                     dir={sourceDir}
-                    className="mt-1.5 rounded-md bg-muted/50 px-2.5 py-1.5 text-xs leading-relaxed text-muted-foreground"
+                    className="mt-1.5 rounded-md bg-muted/50 px-2.5 py-1.5 text-xs leading-relaxed text-muted-foreground [overflow-wrap:anywhere]"
                   >
                     <span className="me-1.5 font-semibold text-foreground/70">
                       {getLocaleNativeLabel(sourceLocale)}:

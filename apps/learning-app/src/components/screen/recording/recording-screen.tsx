@@ -4,13 +4,11 @@ import { Button } from '@quri/ui/button'
 import {
   RecordingPlayer,
   TranscriptPanel,
-  SlidePane,
   activeSlidePage,
   type CaptionMode,
   type LectureRecording,
   type RecordingPlayerHandle,
   type RecordingTranscriptLine,
-  type SlideViewMode,
 } from '@/features/lecture-recording'
 import { useTranslation } from '@/i18n/messages'
 import { getContentLocaleAttributes } from '@/lib/content-locale'
@@ -20,51 +18,32 @@ export interface RecordingScreenProps {
   lectureTitleLocale?: string
   recording: LectureRecording
   selectedLocale: string
-  selectedSlideLocale: string
   captionMode: CaptionMode
   playbackRate: number
-  followSlides: boolean
-  slideViewMode: SlideViewMode
-  showSourceInline: boolean
   searchQuery: string
   onBack: () => void
-  onSelectLocale: (locale: string) => void
-  onSelectSlideLocale: (locale: string) => void
   onCaptionModeChange: (mode: CaptionMode) => void
   onPlaybackRateChange: (rate: number) => void
-  onToggleFollowSlides: (follow: boolean) => void
-  onSlideViewModeChange: (mode: SlideViewMode) => void
-  onToggleShowSourceInline: (show: boolean) => void
   onSearchQueryChange: (query: string) => void
 }
 
-/** 講義録画の統合ビュー（既定は全幅の 16:9 ビデオステージ＋下に文字起こし、「スライドを比較」で並列表示を開く）。 */
+/** 講義録画のビュー（デスクトップでは左に 16:9 のビデオ、右に文字起こし。狭い画面では文字起こしを下に表示）。 */
 export function RecordingScreen({
   lectureTitle,
   lectureTitleLocale,
   recording,
   selectedLocale,
-  selectedSlideLocale,
   captionMode,
   playbackRate,
-  followSlides,
-  slideViewMode,
-  showSourceInline,
   searchQuery,
   onBack,
-  onSelectLocale,
-  onSelectSlideLocale,
   onCaptionModeChange,
   onPlaybackRateChange,
-  onToggleFollowSlides,
-  onSlideViewModeChange,
-  onToggleShowSourceInline,
   onSearchQueryChange,
 }: RecordingScreenProps) {
   const t = useTranslation()
   const playerRef = useRef<RecordingPlayerHandle>(null)
   const [currentTime, setCurrentTime] = useState(0)
-  const [manualSlidePage, setManualSlidePage] = useState(1)
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -76,24 +55,23 @@ export function RecordingScreen({
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [onBack])
 
-  const syncedSlidePage = activeSlidePage(recording.slideTimeline, recording.lines, currentTime)
-  // ステージ用: 追従中は null（スライドなし区間）をそのまま渡し、元動画を見せる
-  const stageSlidePage = followSlides ? syncedSlidePage : manualSlidePage
-  // 比較ペイン用: スライドなし区間では直前のページを保持
-  const compareSlidePage = followSlides ? (syncedSlidePage ?? manualSlidePage) : manualSlidePage
-
-  const slideDocs = recording.slides?.documents ?? {}
-  const canCompareSlides =
-    Boolean(slideDocs[recording.sourceLocale]) &&
-    Object.keys(slideDocs).some((code) => code !== recording.sourceLocale)
-  const compareOpen = slideViewMode === 'side-by-side' && canCompareSlides
+  const stageSlidePage = activeSlidePage(recording.slideTimeline, recording.lines, currentTime)
 
   const handleSeekToLine = useCallback((line: RecordingTranscriptLine) => {
     playerRef.current?.seekTo(line.start)
-    if (line.slidePage !== null) {
-      setManualSlidePage(line.slidePage)
-    }
   }, [])
+
+  const handleSelectSlidePage = useCallback(
+    (page: number) => {
+      const candidates = recording.lines.filter((line) => line.slidePage === page)
+      if (candidates.length === 0) return
+      const nearest = candidates.reduce((best, line) =>
+        Math.abs(line.start - currentTime) < Math.abs(best.start - currentTime) ? line : best
+      )
+      playerRef.current?.seekTo(nearest.start)
+    },
+    [recording.lines, currentTime]
+  )
 
   return (
     <div className="flex min-h-dvh flex-col bg-background">
@@ -118,55 +96,38 @@ export function RecordingScreen({
         </div>
       </header>
 
-      <main className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-3 py-4 sm:px-4">
-        <RecordingPlayer
-          ref={playerRef}
-          recording={recording}
-          selectedLocale={selectedLocale}
-          selectedSlideLocale={selectedSlideLocale}
-          currentTime={currentTime}
-          captionMode={captionMode}
-          playbackRate={playbackRate}
-          activeSlidePage={stageSlidePage}
-          compareOpen={compareOpen}
-          canCompareSlides={canCompareSlides}
-          onTimeChange={setCurrentTime}
-          onSelectLocale={onSelectLocale}
-          onCaptionModeChange={onCaptionModeChange}
-          onPlaybackRateChange={onPlaybackRateChange}
-          onToggleCompare={() => onSlideViewModeChange(compareOpen ? 'single' : 'side-by-side')}
-        />
+      <main className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-3 py-4 sm:px-4 lg:max-w-[1920px] lg:flex-row lg:items-stretch lg:px-6 lg:rtl:flex-row-reverse">
+        <div data-testid="recording-video-column" className="min-w-0 lg:flex-1">
+          <RecordingPlayer
+            ref={playerRef}
+            recording={recording}
+            selectedLocale={selectedLocale}
+            currentTime={currentTime}
+            captionMode={captionMode}
+            playbackRate={playbackRate}
+            activeSlidePage={stageSlidePage}
+            onTimeChange={setCurrentTime}
+            onCaptionModeChange={onCaptionModeChange}
+            onPlaybackRateChange={onPlaybackRateChange}
+          />
+        </div>
 
-        {compareOpen && (
-          <div data-testid="recording-compare-slides" className="h-[60dvh] min-h-[320px]">
-            <SlidePane
-              slides={recording.slides}
-              selectedSlideLocale={selectedSlideLocale}
+        <div
+          data-testid="recording-transcript-column"
+          className="flex h-[55dvh] min-h-[280px] flex-col lg:relative lg:h-auto lg:w-[28%] lg:min-w-[320px] lg:min-h-0 lg:shrink-0"
+        >
+          <div className="flex min-h-0 flex-1 flex-col lg:absolute lg:inset-0">
+            <TranscriptPanel
+              lines={recording.lines}
+              selectedLocale={selectedLocale}
               sourceLocale={recording.sourceLocale}
-              currentPage={compareSlidePage}
-              followSlides={followSlides}
-              slideViewMode="side-by-side"
-              onSelectSlideLocale={onSelectSlideLocale}
-              onToggleFollowSlides={onToggleFollowSlides}
-              onSlideViewModeChange={onSlideViewModeChange}
-              onPageChange={setManualSlidePage}
+              currentTime={currentTime}
+              searchQuery={searchQuery}
+              onSearchQueryChange={onSearchQueryChange}
+              onSeekToLine={handleSeekToLine}
+              onSelectSlidePage={handleSelectSlidePage}
             />
           </div>
-        )}
-
-        <div className="flex h-[55dvh] min-h-[280px] flex-col">
-          <TranscriptPanel
-            lines={recording.lines}
-            selectedLocale={selectedLocale}
-            sourceLocale={recording.sourceLocale}
-            currentTime={currentTime}
-            showSourceInline={showSourceInline}
-            searchQuery={searchQuery}
-            onToggleShowSourceInline={onToggleShowSourceInline}
-            onSearchQueryChange={onSearchQueryChange}
-            onSeekToLine={handleSeekToLine}
-            onSelectSlidePage={setManualSlidePage}
-          />
         </div>
       </main>
     </div>

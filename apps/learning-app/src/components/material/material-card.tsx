@@ -1,11 +1,12 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
+import type { MouseEvent, ReactNode } from 'react'
 import { AlertCircle, ExternalLink, FileSpreadsheet, FileText, NotebookText } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { components } from '@quri/contracts/types'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 import { useTranslation, type MessageKey } from '@/i18n/messages'
+import { followsLinkInPlace } from './follows-link-in-place'
 import { fileTypeLabel } from '@/lib/file-type-label'
 
 export type MaterialFileType = components['schemas']['FileType']
@@ -23,6 +24,8 @@ export type MaterialCardProps = {
   actions?: ReactNode
   /** 外部リンク教材の遷移先。指定時は新規タブで開くリンクとして扱う。 */
   href?: string
+  /** Opens href in the same tab through onClick (built-in recording player). */
+  internal?: boolean
   onClick?: () => void
   onThumbnailError?: () => void
 }
@@ -80,6 +83,7 @@ export function MaterialCard({
   notice,
   actions,
   href,
+  internal = false,
   onClick,
   onThumbnailError,
 }: MaterialCardProps) {
@@ -176,9 +180,14 @@ export function MaterialCard({
   const bodyInteraction = {
     className:
       'col-start-1 row-span-3 row-start-1 grid size-full grid-rows-subgrid cursor-pointer text-start',
-    onClick: () => {
+    onClick: (event: MouseEvent) => {
       setIsTitleTooltipOpen(false)
-      onClick?.()
+      if (internal && followsLinkInPlace(event)) {
+        event.preventDefault()
+        onClick?.()
+        return
+      }
+      if (!internal) onClick?.()
     },
     onPointerDown: () => {
       isPointerDown.current = true
@@ -208,8 +217,8 @@ export function MaterialCard({
           // aria-label を付けたリンクは中の文字が読み上げられないため、補足情報（最終更新日時）は説明として伝える
           <a
             href={href}
-            target="_blank"
-            rel="noopener noreferrer"
+            target={internal ? undefined : '_blank'}
+            rel={internal ? undefined : 'noopener noreferrer'}
             aria-label={title}
             aria-describedby={detail ? detailId : undefined}
             data-card-body

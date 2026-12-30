@@ -5,8 +5,8 @@ import { useTranslation } from '@/i18n/messages'
 import { formatRevisedAtParts } from '@/lib/date'
 import { useLocaleStore, type Locale } from '@/stores/localeStore'
 import { ContentCard } from './content-card'
-import { MaterialCard } from './material-card'
-import type { MaterialCardProps } from './material-card'
+import { MaterialCard, type MaterialCardProps } from './material-card'
+import { followsLinkInPlace } from './follows-link-in-place'
 
 export type MaterialListCardProps = MaterialCardProps & {
   /** 新レイアウト（`MaterialCard` + 3 列）で表示するか。表示確認が済むまでは旧レイアウトを既定にする */
@@ -109,6 +109,11 @@ export function MaterialListItem({
       })}
     </time>
   ) : undefined
+  const internalRecording =
+    material.documentType === 'link' &&
+    material.externalUrl != null &&
+    /^\/courses\/[^/]+\/lectures\/[^/]+\/recording$/.test(material.externalUrl)
+
   const card = {
     materialCardLayout,
     title: material.title,
@@ -144,6 +149,7 @@ export function MaterialListItem({
       <MaterialListCard
         {...card}
         href={material.externalUrl}
+        internal={internalRecording}
         onClick={onLinkClick}
         description={material.description}
       />
@@ -154,12 +160,18 @@ export function MaterialListItem({
     // aria-label を付けたリンクは中の文字が読み上げられないため、日時は説明として伝える
     <a
       href={material.externalUrl}
-      target="_blank"
-      rel="noopener noreferrer"
+      target={internalRecording ? undefined : '_blank'}
+      rel={internalRecording ? undefined : 'noopener noreferrer'}
       className="block"
       aria-label={material.title}
       aria-describedby={detail ? revisedAtId : undefined}
-      onClick={onLinkClick}
+      onClick={(event) => {
+        if (internalRecording) {
+          if (!followsLinkInPlace(event)) return
+          event.preventDefault()
+        }
+        onLinkClick?.()
+      }}
     >
       <MaterialListCard {...card} description={material.description} />
     </a>

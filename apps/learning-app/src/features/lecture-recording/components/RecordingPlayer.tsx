@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
@@ -9,13 +10,22 @@ import {
   type PointerEvent as ReactPointerEvent,
   type Ref,
 } from 'react'
-import { Columns2, Gauge, Maximize, Minimize, Pause, Play, Volume2, VolumeX } from 'lucide-react'
+import { Gauge, Maximize, Minimize, Pause, Play, Volume2, VolumeX } from 'lucide-react'
 import { Button } from '@quri/ui/button'
 import { useTranslation } from '@/i18n/messages'
 import type { CaptionMode, LectureRecording } from '../types'
-import { getLocaleNativeLabel, resolveMediaTrack, resolveSlideDocument } from '../lib/locale'
-import { captionForTime } from '../lib/transcript-sync'
+import { resolveMediaTrack } from '../lib/locale'
+import { activeSlideSegment, captionForTime } from '../lib/transcript-sync'
 import { clampSeekTime, formatTime, PLAYBACK_RATES } from '../lib/playback'
+import { checkVideoStatus, videoRetryDecision } from '../lib/video-retry'
+import {
+  chooseHlsEngine,
+  hlsPlaylistFor,
+  hlsStartPosition,
+  nativeHlsSrc,
+  hlsErrorAction,
+  lookupPlaylist,
+} from '../lib/hls-playback'
 import { useResolvedPdfUrl } from '../lib/use-resolved-pdf-url'
 import { getCachedSlidePage, renderSlidePage } from '../lib/pdf-page-cache'
 
@@ -27,20 +37,32 @@ export interface RecordingPlayerProps {
   ref?: Ref<RecordingPlayerHandle>
   recording: LectureRecording
   selectedLocale: string
-  /** ステージに描くスライド PDF の言語（通常は再生言語と同じ） */
-  selectedSlideLocale: string
   currentTime: number
   captionMode: CaptionMode
   playbackRate: number
   /** 現在表示すべきスライドページ（1 始まり）。null はスライドなし区間で元動画をそのまま見せる */
   activeSlidePage: number | null
-  compareOpen: boolean
-  canCompareSlides: boolean
   onTimeChange: (time: number) => void
-  onSelectLocale: (locale: string) => void
   onCaptionModeChange: (mode: CaptionMode) => void
   onPlaybackRateChange: (rate: number) => void
-  onToggleCompare: () => void
+}
+
+interface VideoRetry {
+  url: string
+  time: number
+  resume: boolean
+  phase: 'waiting' | 'loading'
+  metadata: boolean
+  autoplayBlocked: boolean
+  timer: number | null
+  abort: AbortController | null
+}
+
+interface PlaybackSession {
+  video: HTMLVideoElement
+  url: string
+  mode: 'unknown' | 'hlsjs' | 'native' | 'mp4'
+  load: (time: number) => void
 }
 
 const CONTROLS_HIDE_DELAY_MS = 2500
@@ -136,18 +158,13 @@ export function RecordingPlayer({
   ref,
   recording,
   selectedLocale,
-  selectedSlideLocale,
   currentTime,
   captionMode,
   playbackRate,
   activeSlidePage,
-  compareOpen,
-  canCompareSlides,
   onTimeChange,
-  onSelectLocale,
   onCaptionModeChange,
   onPlaybackRateChange,
-  onToggleCompare,
 }: RecordingPlayerProps) {
   const t = useTranslation()
   const stageRef = useRef<HTMLDivElement>(null)
@@ -156,10 +173,24 @@ export function RecordingPlayer({
   const pipCanvasRef = useRef<HTMLCanvasElement>(null)
   const controlsRef = useRef<HTMLDivElement>(null)
   const pendingRestoreRef = useRef<{ time: number; resume: boolean } | null>(null)
+  const lastPlaybackRef = useRef({ url: '', time: 0, playing: false })
   const hideTimerRef = useRef<number | null>(null)
   const paintedRef = useRef<{ url: string; page: number; width: number } | null>(null)
 
   const [failedVideoUrl, setFailedVideoUrl] = useState<string | null>(null)
+  const retryRef = useRef<VideoRetry | null>(null)
+  const retryCountRef = useRef(0)
+  const [retrying, setRetrying] = useState(false)
+  const retryNowRef = useRef<() => void>(() => undefined)
+  const playbackSessionRef = useRef<PlaybackSession | null>(null)
+  const videoErrorRef = useRef<
+    (
+      video: HTMLVideoElement,
+      options?: { hls?: boolean; code?: number | null; fallback?: boolean }
+    ) => void
+  >(() => undefined)
+  const lastVideoFrameRef = useRef<HTMLCanvasElement | null>(null)
+  const lastFrameSavedAtRef = useRef(0)
   const [simPlaying, setSimPlaying] = useState(false)
   const [isPlaying, setIsPlaying] = useState(false)
   const [muted, setMuted] = useState(false)
@@ -172,7 +203,19 @@ export function RecordingPlayer({
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [pulse, setPulse] = useState<{ id: number; playing: boolean } | null>(null)
   const [stageSize, setStageSize] = useState({ width: 0, height: 0 })
-  const [paintedSlide, setPaintedSlide] = useState(false)
+  const [paintedSlide, setPaintedSlide] = useState<{ url: string; page: number } | null>(null)
+  const [pdfAttempt, setPdfAttempt] = useState(0)
+  const holdCanvasRef = useRef<HTMLCanvasElement>(null)
+  const [held, setHeld] = useState(true)
+  const [presented, setPresented] = useState(false)
+  const [showHoldSpinner, setShowHoldSpinner] = useState(false)
+  const [slideGaveUp, setSlideGaveUp] = useState(false)
+  const heldRef = useRef(true)
+  const pdfFailuresRef = useRef(0)
+  const presentedRef = useRef(false)
+  const resumeAfterHoldRef = useRef(false)
+  const seekTargetRef = useRef<number | null>(null)
+  const captureStageRef = useRef<() => void>(() => undefined)
   const [failedPdfUrl, setFailedPdfUrl] = useState<string | null>(null)
   const [pipFailed, setPipFailed] = useState(false)
   const [hoverPreview, setHoverPreview] = useState<{ x: number; time: number } | null>(null)
@@ -181,17 +224,29 @@ export function RecordingPlayer({
   const resolvedMedia = resolveMediaTrack(recording.media, selectedLocale, recording.sourceLocale)
   const videoUrl = resolvedMedia?.track.videoUrl ?? ''
   const mediaError = !videoUrl || failedVideoUrl === videoUrl
+  // Quri's display language can change the media. Keep position and play state across it.
+  if (lastPlaybackRef.current.url !== videoUrl) {
+    if (lastPlaybackRef.current.url) {
+      pendingRestoreRef.current = {
+        time: lastPlaybackRef.current.time || currentTime,
+        resume: lastPlaybackRef.current.playing,
+      }
+    }
+    lastPlaybackRef.current = { ...lastPlaybackRef.current, url: videoUrl }
+  }
   const duration =
     mediaDuration && Number.isFinite(mediaDuration) && mediaDuration > 0
       ? mediaDuration
       : recording.duration
 
-  const slideDoc = resolveSlideDocument(
-    recording.slides?.documents ?? {},
-    selectedSlideLocale,
-    recording.sourceLocale
-  )
-  const pdfUrl = useResolvedPdfUrl(slideDoc?.documentRef ?? null)
+  const activeSegment =
+    activeSlidePage === null ? null : activeSlideSegment(recording.slideTimeline, currentTime)
+  // Segment decks use only the selected slide language, with no fallback.
+  const segmentDocuments = activeSegment?.documents ?? null
+  const slideDocuments = segmentDocuments ?? recording.slides?.documents ?? {}
+  // Slides follow the audio language only. A missing deck never falls back to another language.
+  const slideRef = slideDocuments[selectedLocale] ?? null
+  const pdfUrl = useResolvedPdfUrl(slideRef)
   const pdfUsable = pdfUrl !== null && failedPdfUrl !== pdfUrl
 
   // スライド描画の目標幅（デバイスピクセル、上限あり）
@@ -200,15 +255,37 @@ export function RecordingPlayer({
     Math.max(1920, Math.round(stageSize.width * Math.min(window.devicePixelRatio || 1, 3)))
   )
 
-  const slideWanted = pdfUsable && activeSlidePage !== null
-  const slideVisible = slideWanted && paintedSlide
+  const slideOnScreen = activeSlidePage !== null
+  const slidePainted =
+    slideOnScreen &&
+    pdfUsable &&
+    paintedSlide !== null &&
+    paintedSlide.url === pdfUrl &&
+    paintedSlide.page === activeSlidePage
+  // Keep the last painted slide on the canvas; the hold layer covers any mismatch.
+  const slideVisible = paintedSlide !== null && pdfUsable && slideOnScreen
+  const slideSettled = !slideOnScreen || slidePainted || slideGaveUp
 
   // ---- imperative seek ----
+  const beginHold = useCallback(() => {
+    const video = videoRef.current
+    if (!heldRef.current && presentedRef.current) captureStageRef.current()
+    if (video && !video.paused) {
+      resumeAfterHoldRef.current = true
+      video.pause()
+    }
+    heldRef.current = true
+    setHeld(true)
+  }, [])
+
   const seekTo = useCallback(
     (time: number) => {
       const target = clampSeekTime(time, duration)
       const video = videoRef.current
+      beginHold()
+      seekTargetRef.current = target
       if (video && !mediaError) {
+        if (retryRef.current) retryRef.current.time = target
         try {
           video.currentTime = target
         } catch {
@@ -217,23 +294,10 @@ export function RecordingPlayer({
       }
       onTimeChange(target)
     },
-    [duration, mediaError, onTimeChange]
+    [duration, mediaError, onTimeChange, beginHold]
   )
 
   useImperativeHandle(ref, () => ({ seekTo }), [seekTo])
-
-  const handleSelectLocale = (nextLocale: string) => {
-    if (nextLocale === selectedLocale) return
-    const video = videoRef.current
-    if (video && !mediaError) {
-      pendingRestoreRef.current = {
-        time: video.currentTime || currentTime,
-        resume: !video.paused,
-      }
-    }
-    setFailedVideoUrl(null)
-    onSelectLocale(nextLocale)
-  }
 
   useEffect(() => {
     const video = videoRef.current
@@ -261,6 +325,39 @@ export function RecordingPlayer({
     video.volume = volume
     if (Number.isFinite(video.duration) && video.duration > 0) setMediaDuration(video.duration)
     if (video.videoWidth && video.videoHeight) setVideoAspect(video.videoWidth / video.videoHeight)
+    const retry = retryRef.current
+    if (retry) {
+      if (retry.phase !== 'loading') return
+      pendingRestoreRef.current = null
+      retry.metadata = true
+      const target = clampSeekTime(retry.time, recording.duration)
+      retry.time = target
+      seekTargetRef.current = target
+      try {
+        video.currentTime = target
+      } catch {
+        // The hold check will release the picture once the video is ready.
+      }
+      resumeAfterHoldRef.current = retry.resume
+      if (retry.resume) {
+        void Promise.resolve(video.play()).catch((reason: unknown) => {
+          if (
+            retryRef.current === retry &&
+            reason instanceof DOMException &&
+            reason.name === 'NotAllowedError'
+          ) {
+            retry.autoplayBlocked = true
+            resumeAfterHoldRef.current = false
+            lastPlaybackRef.current.playing = false
+            setIsPlaying(false)
+            completeVideoRetry(video)
+          }
+        })
+      } else {
+        video.pause()
+      }
+      return
+    }
     const pending = pendingRestoreRef.current
     if (pending) {
       pendingRestoreRef.current = null
@@ -268,6 +365,139 @@ export function RecordingPlayer({
       if (pending.resume) void video.play().catch(() => undefined)
     }
   }
+
+  // Attach byte-range HLS when exported, with the MP4 as fallback only.
+  useEffect(() => {
+    const video = videoRef.current
+    if (!video || !videoUrl || mediaError) return
+    const playlist = hlsPlaylistFor(videoUrl, resolvedMedia?.locale ?? selectedLocale)
+    const initialStart =
+      pendingRestoreRef.current?.time ?? seekTargetRef.current ?? lastPlaybackRef.current.time ?? 0
+    let cancelled = false
+    let generation = 0
+    let hls: import('hls.js').default | null = null
+    let controller: AbortController | null = null
+
+    const destroy = () => {
+      generation += 1
+      controller?.abort()
+      controller = null
+      const old = hls
+      hls = null
+      old?.destroy()
+    }
+
+    const setSource = (url: string) => {
+      video.src = url
+      if (retryRef.current) video.load()
+    }
+
+    const session: PlaybackSession = {
+      video,
+      url: videoUrl,
+      mode: playlist ? 'unknown' : 'mp4',
+      load: (time) => {
+        destroy()
+        const current = generation
+        const stale = () => cancelled || current !== generation
+        if (session.mode === 'mp4' || !playlist) {
+          setSource(videoUrl)
+          return
+        }
+        if (session.mode === 'native') {
+          setSource(nativeHlsSrc(playlist, time))
+          return
+        }
+        void (async () => {
+          controller = new AbortController()
+          if (session.mode === 'unknown') {
+            const found = await lookupPlaylist(playlist, controller.signal)
+            if (stale()) return
+            if (found === 'missing') {
+              session.mode = 'mp4'
+              setSource(videoUrl)
+              return
+            }
+            if (found === 'retry') {
+              // The MP4 remains available when the initial playlist lookup fails.
+              session.mode = 'mp4'
+              setSource(videoUrl)
+              return
+            }
+          }
+          let Hls: typeof import('hls.js').default
+          try {
+            Hls = (await import('hls.js')).default
+          } catch {
+            if (stale()) return
+            if (video.canPlayType('application/vnd.apple.mpegurl') !== '') {
+              session.mode = 'native'
+              setSource(nativeHlsSrc(playlist, time))
+            } else {
+              videoErrorRef.current(video, { hls: true, code: 2 })
+            }
+            return
+          }
+          if (stale()) return
+          const latestTime = retryRef.current?.time ?? time
+          const engine = chooseHlsEngine({
+            playlistAvailable: true,
+            mseSupported: Hls.isSupported(),
+            nativeHls: video.canPlayType('application/vnd.apple.mpegurl') !== '',
+          })
+          if (engine === 'hlsjs') {
+            const instance = new Hls({
+              startPosition: hlsStartPosition(latestTime),
+              xhrSetup: (xhr) => {
+                xhr.withCredentials = true
+              },
+            })
+            hls = instance
+            session.mode = 'hlsjs'
+            instance.on(Hls.Events.ERROR, (_event, data) => {
+              if (!data.fatal || stale()) return
+              const action = hlsErrorAction(
+                data.type,
+                String(data.details),
+                data.response?.code,
+                retryCountRef.current
+              )
+              destroy()
+              videoErrorRef.current(video, {
+                hls: true,
+                code: data.type === 'networkError' ? 2 : 3,
+                fallback: action === 'fallback',
+              })
+            })
+            instance.loadSource(playlist)
+            instance.attachMedia(video)
+            return
+          }
+          if (engine === 'native') {
+            session.mode = 'native'
+            setSource(nativeHlsSrc(playlist, latestTime))
+            return
+          }
+          session.mode = 'mp4'
+          if (latestTime > 0.2 && !pendingRestoreRef.current) {
+            pendingRestoreRef.current = {
+              time: latestTime,
+              resume: lastPlaybackRef.current.playing,
+            }
+          }
+          setSource(videoUrl)
+        })()
+      },
+    }
+    playbackSessionRef.current = session
+    session.load(initialStart)
+    return () => {
+      cancelled = true
+      destroy()
+      if (playbackSessionRef.current === session) playbackSessionRef.current = null
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- attach once per media element and source
+  }, [videoUrl, mediaError])
 
   // ステージ寸法の監視
   useEffect(() => {
@@ -289,8 +519,212 @@ export function RecordingPlayer({
     return () => ro.disconnect()
   }, [])
 
+  const clearVideoRetry = useCallback(() => {
+    const retry = retryRef.current
+    if (retry) {
+      if (retry.timer !== null) window.clearTimeout(retry.timer)
+      retry.abort?.abort()
+    }
+    retryRef.current = null
+  }, [])
+
+  const saveVideoFrame = useCallback((video: HTMLVideoElement, force = false) => {
+    if (
+      retryRef.current ||
+      video.error ||
+      heldRef.current ||
+      video.readyState < 2 ||
+      !video.videoWidth ||
+      !video.videoHeight
+    )
+      return
+    const now = Date.now()
+    if (!force && now - lastFrameSavedAtRef.current < 500) return
+    lastFrameSavedAtRef.current = now
+    try {
+      const canvas = lastVideoFrameRef.current ?? document.createElement('canvas')
+      const width = Math.min(video.videoWidth, 1280)
+      const height = Math.max(1, Math.round((width * video.videoHeight) / video.videoWidth))
+      if (canvas.width !== width) canvas.width = width
+      if (canvas.height !== height) canvas.height = height
+      const ctx = canvas.getContext('2d')
+      if (!ctx) return
+      ctx.drawImage(video, 0, 0, width, height)
+      lastVideoFrameRef.current = canvas
+    } catch {
+      // Keep the previous saved frame.
+    }
+  }, [])
+
+  const completeVideoRetry = useCallback(
+    (video: HTMLVideoElement) => {
+      const retry = retryRef.current
+      if (
+        !retry ||
+        retry.phase !== 'loading' ||
+        !retry.metadata ||
+        video.error ||
+        video.seeking ||
+        video.readyState < 2
+      )
+        return
+      if (retry.resume && video.paused && !retry.autoplayBlocked) return
+      clearVideoRetry()
+      retryCountRef.current = 0
+      setRetrying(false)
+    },
+    [clearVideoRetry]
+  )
+
+  retryNowRef.current = () => {
+    const retry = retryRef.current
+    const video = videoRef.current
+    if (!retry || retry.phase !== 'waiting' || !video || retry.url !== videoUrl) return
+    if (retry.timer !== null) window.clearTimeout(retry.timer)
+    retry.timer = null
+    retry.phase = 'loading'
+    retry.metadata = false
+    retryCountRef.current += 1
+    pendingRestoreRef.current = { time: retry.time, resume: retry.resume }
+    const session = playbackSessionRef.current
+    if (session && session.video === video && session.url === videoUrl) session.load(retry.time)
+    else {
+      video.setAttribute('src', retry.url)
+      video.load()
+    }
+  }
+
+  const handleVideoError = (
+    video: HTMLVideoElement,
+    options?: { hls?: boolean; code?: number | null; fallback?: boolean }
+  ) => {
+    const error = video.error
+    const session = playbackSessionRef.current
+    const active = session && session.video === video ? session : null
+    let fallback = options?.fallback ?? false
+    if (!options?.hls && active?.mode === 'native') {
+      // A decode failure, or an unsupported source, means native HLS cannot play it.
+      fallback = error?.code === 3 || (error?.code === 4 && retryCountRef.current > 0)
+    }
+    const previous = retryRef.current
+    if (previous && previous.url === videoUrl && previous.phase === 'waiting') {
+      if (fallback && active) active.mode = 'mp4'
+      return
+    }
+    if (fallback && active) active.mode = 'mp4'
+    const useHls = Boolean(active && active.mode !== 'mp4')
+    const errorCode = options?.hls ? options.code : error?.code
+    const same = previous?.url === videoUrl ? previous : null
+    const pending = pendingRestoreRef.current
+    let time: number
+    if (seekTargetRef.current !== null) time = seekTargetRef.current
+    else if (same && !same.metadata) time = same.time
+    else if (pending) time = pending.time
+    else if (video.currentTime > 0) time = video.currentTime
+    else
+      time =
+        lastVideoFrameRef.current || presentedRef.current
+          ? lastPlaybackRef.current.time
+          : currentTime
+
+    const resume = same
+      ? same.resume
+      : pending
+        ? pending.resume
+        : !video.ended &&
+          (resumeAfterHoldRef.current || lastPlaybackRef.current.playing || !video.paused)
+
+    clearVideoRetry()
+    const retry: VideoRetry = {
+      url: videoUrl,
+      time,
+      resume,
+      phase: 'waiting',
+      metadata: false,
+      autoplayBlocked: false,
+      timer: null,
+      abort: typeof AbortController !== 'undefined' ? new AbortController() : null,
+    }
+    retryRef.current = retry
+    lastPlaybackRef.current.time = time
+    lastPlaybackRef.current.playing = resume
+    seekTargetRef.current = time
+    pendingRestoreRef.current = { time, resume }
+    if (!heldRef.current && presentedRef.current) captureStageRef.current()
+    heldRef.current = true
+    setHeld(true)
+    resumeAfterHoldRef.current = resume
+    setIsPlaying(resume)
+    setRetrying(true)
+    setShowHoldSpinner(true)
+    if (!video.paused) video.pause()
+
+    const showUnavailable = () => {
+      if (retryRef.current !== retry) return
+      pendingRestoreRef.current = { time: retry.time, resume: retry.resume }
+      clearVideoRetry()
+      retryCountRef.current = 0
+      resumeAfterHoldRef.current = false
+      setRetrying(false)
+      setFailedVideoUrl(videoUrl)
+    }
+
+    const initial = videoRetryDecision(videoUrl, errorCode, null, retryCountRef.current)
+    if (initial.action === 'unavailable') {
+      showUnavailable()
+      return
+    }
+    retry.timer = window.setTimeout(() => retryNowRef.current(), initial.delayMs)
+    void checkVideoStatus(
+      useHls
+        ? (hlsPlaylistFor(videoUrl, resolvedMedia?.locale ?? selectedLocale) ?? videoUrl)
+        : videoUrl,
+      retry.abort?.signal
+    ).then((status) => {
+      if (retryRef.current !== retry) return
+      if (useHls) {
+        // A missing HLS resource only makes HLS unusable; keep the MP4 fallback.
+        if ((status === 404 || status === 410) && active) active.mode = 'mp4'
+        return
+      }
+      if (videoRetryDecision(videoUrl, errorCode, status, 0).action === 'unavailable') {
+        showUnavailable()
+      }
+    })
+  }
+  videoErrorRef.current = handleVideoError
+
+  useEffect(() => {
+    retryCountRef.current = 0
+    setRetrying(false)
+    const onOnline = () => retryNowRef.current()
+    window.addEventListener('online', onOnline)
+    return () => {
+      window.removeEventListener('online', onOnline)
+      clearVideoRetry()
+    }
+  }, [videoUrl, clearVideoRetry])
+
+  const retryUnavailable = () => {
+    if (!videoUrl) {
+      window.location.reload()
+      return
+    }
+    clearVideoRetry()
+    retryCountRef.current = 0
+    pendingRestoreRef.current = {
+      time: currentTime,
+      resume: pendingRestoreRef.current?.resume ?? false,
+    }
+    setSimPlaying(false)
+    heldRef.current = true
+    setHeld(true)
+    setFailedVideoUrl(null)
+  }
+
   // ---- Layer 2: スライド描画とプリフェッチ ----
-  const slideRegion: NormalizedRect = recording.slideRegion ?? FULL_FRAME
+  const slideRegion: NormalizedRect =
+    activeSegment?.slideRegion ?? recording.slideRegion ?? FULL_FRAME
   const sizeKey = [
     stageSize.width,
     stageSize.height,
@@ -328,7 +762,7 @@ export function RecordingPlayer({
       if (!paintedOk) return
       display.dataset.size = sizeKey
       paintedRef.current = { url: pdfUrl, page: activeSlidePage, width: renderWidth }
-      setPaintedSlide(true)
+      setPaintedSlide({ url: pdfUrl, page: activeSlidePage })
     }
 
     if (activeSlidePage !== null) {
@@ -341,7 +775,14 @@ export function RecordingPlayer({
             if (!cancelled) repaintCurrent()
           })
           .catch(() => {
-            if (!cancelled) setFailedPdfUrl(pdfUrl)
+            if (cancelled) return
+            setFailedPdfUrl(pdfUrl)
+            pdfFailuresRef.current += 1
+            if (pdfFailuresRef.current >= 4) setSlideGaveUp(true)
+            window.setTimeout(() => {
+              setFailedPdfUrl((failed) => (failed === pdfUrl ? null : failed))
+              setPdfAttempt((n) => n + 1)
+            }, 2000)
           })
       }
 
@@ -363,12 +804,90 @@ export function RecordingPlayer({
     }
     // currentTime は先読み対象の更新にのみ使う
     // eslint-disable-next-line react-hooks/exhaustive-deps -- currentTime は先読み対象の更新にのみ使う
-  }, [pdfUrl, pdfUsable, activeSlidePage, renderWidth, stageSize.width, stageSize.height, sizeKey])
+  }, [
+    pdfUrl,
+    pdfUsable,
+    activeSlidePage,
+    renderWidth,
+    stageSize.width,
+    stageSize.height,
+    sizeKey,
+    pdfAttempt,
+  ])
+
+  // Hold the last complete picture until the new video frame and slide are both ready.
+  useEffect(() => {
+    if (!held) return
+    const release = () => {
+      seekTargetRef.current = null
+      heldRef.current = false
+      presentedRef.current = true
+      setHeld(false)
+      if (videoRef.current) saveVideoFrame(videoRef.current, true)
+      setPresented(true)
+      setShowHoldSpinner(false)
+      const v = videoRef.current
+      if (v && resumeAfterHoldRef.current) {
+        resumeAfterHoldRef.current = false
+        void v.play().catch(() => undefined)
+      }
+    }
+    const check = () => {
+      const v = videoRef.current
+      if (slideGaveUp) return
+      if (!v || mediaError) {
+        if (mediaError && slideSettled) release()
+        return
+      }
+      const target = seekTargetRef.current
+      const atTarget = target === null || Math.abs(v.currentTime - target) < 0.75
+      const retry = retryRef.current
+      if (retry && (!retry.metadata || v.error)) return
+      if (v.readyState >= 2 && !v.seeking && atTarget && slideSettled) release()
+      if (retry) completeVideoRetry(v)
+    }
+    check()
+    const id = window.setInterval(check, 120)
+    const spin = window.setTimeout(() => setShowHoldSpinner(true), 350)
+    return () => {
+      window.clearInterval(id)
+      window.clearTimeout(spin)
+    }
+  }, [
+    held,
+    slideSettled,
+    mediaError,
+    videoUrl,
+    activeSlidePage,
+    currentTime,
+    slideGaveUp,
+    completeVideoRetry,
+    saveVideoFrame,
+  ])
+
+  // A slide change whose page is not drawn yet holds the previous picture.
+  useEffect(() => {
+    if (!presentedRef.current || heldRef.current) return
+    // eslint-disable-next-line react-you-might-not-need-an-effect/no-event-handler -- holds the picture when the slide for the new time is not drawn yet
+    if (slideOnScreen && !slidePainted && !slideGaveUp) beginHold()
+  }, [activeSlidePage, slideOnScreen, slidePainted, slideGaveUp, beginHold, pdfUrl])
+
+  useLayoutEffect(() => {
+    return () => {
+      if (presentedRef.current && !heldRef.current) captureStageRef.current()
+    }
+  }, [videoUrl])
+  useEffect(() => {
+    if (!presentedRef.current) return
+    heldRef.current = true
+    setHeld(true)
+  }, [videoUrl])
 
   // ---- Layer 3: 話者 PiP ----
   const speakerBox = recording.speakerBox ?? null
   // 話者枠がスライド矩形の外なら（スライド横に話者が並ぶ形式）元動画の話者がそのまま見えるので重ねない
-  const speakerOverlapsSlide = Boolean(speakerBox) && rectsOverlap(speakerBox!, slideRegion)
+  const speakerOverlapsSlide =
+    Boolean(speakerBox) && !activeSegment?.slideRegion && rectsOverlap(speakerBox!, slideRegion)
   const pipActive = speakerOverlapsSlide && slideVisible && !mediaError && !pipFailed
 
   useEffect(() => {
@@ -475,6 +994,24 @@ export function RecordingPlayer({
     }
     const video = videoRef.current
     if (!video) return
+    const retry = retryRef.current
+    if (retry) {
+      retry.resume = !retry.resume
+      resumeAfterHoldRef.current = retry.resume
+      lastPlaybackRef.current.playing = retry.resume
+      if (!retry.resume) video.pause()
+      else if (retry.metadata) void Promise.resolve(video.play()).catch(() => undefined)
+      setIsPlaying(retry.resume)
+      setPulse({ id: Date.now(), playing: retry.resume })
+      return
+    }
+    if (heldRef.current) {
+      const wantPlay = !(resumeAfterHoldRef.current || isPlaying)
+      resumeAfterHoldRef.current = wantPlay
+      setIsPlaying(wantPlay)
+      setPulse({ id: Date.now(), playing: wantPlay })
+      return
+    }
     if (!isPlaying || video.ended) {
       void Promise.resolve(video.play()).catch(() => undefined)
       setPulse({ id: Date.now(), playing: true })
@@ -614,6 +1151,51 @@ export function RecordingPlayer({
   const contentRectRef = useRef(contentRect)
   contentRectRef.current = contentRect
   const speakerStyle = speakerBox ? rectStyle(speakerBox, contentRect) : undefined
+
+  // Copy the visible picture (video, slide, speaker) so it can be held during a seek.
+  captureStageRef.current = () => {
+    const stage = stageRef.current
+    const hold = holdCanvasRef.current
+    if (!stage || !hold) return
+    const rect = stage.getBoundingClientRect()
+    if (rect.width < 2 || rect.height < 2) return
+    const dpr = Math.min(window.devicePixelRatio || 1, 2)
+    hold.width = Math.round(rect.width * dpr)
+    hold.height = Math.round(rect.height * dpr)
+    const ctx = hold.getContext('2d')
+    if (!ctx) return
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    ctx.fillStyle = '#000'
+    ctx.fillRect(0, 0, rect.width, rect.height)
+    const place = (el: HTMLCanvasElement | HTMLVideoElement) => {
+      const r = el.getBoundingClientRect()
+      return [r.left - rect.left, r.top - rect.top, r.width, r.height] as const
+    }
+    const video = videoRef.current
+    if (video && video.readyState >= 2 && !video.error) {
+      try {
+        const c = contentRectRef.current
+        ctx.drawImage(video, c.left, c.top, c.width, c.height)
+      } catch {
+        // keep the dark background if the frame cannot be read
+      }
+    } else if (video && retryRef.current && lastVideoFrameRef.current) {
+      try {
+        const c = contentRectRef.current
+        ctx.drawImage(lastVideoFrameRef.current, c.left, c.top, c.width, c.height)
+      } catch {
+        // Keep the remaining layers of the saved picture.
+      }
+    }
+    const slide = slideCanvasRef.current
+    if (slide && paintedRef.current && slide.dataset.visible === 'true') {
+      ctx.drawImage(slide, ...place(slide))
+    }
+    const pip = pipCanvasRef.current
+    if (pip && pip.dataset.visible === 'true') {
+      ctx.drawImage(pip, ...place(pip))
+    }
+  }
   const captionBottom = showControls ? '64px' : '16px'
 
   const ctrlBtn =
@@ -640,30 +1222,70 @@ export function RecordingPlayer({
         <video
           ref={videoRef}
           key={videoUrl}
-          src={videoUrl}
           playsInline
           crossOrigin="anonymous"
           preload="auto"
           data-testid="stage-video"
           onLoadedMetadata={handleLoadedMetadata}
-          onTimeUpdate={(e) => onTimeChange(e.currentTarget.currentTime)}
-          onSeeked={(e) => onTimeChange(e.currentTarget.currentTime)}
-          onPlay={() => setIsPlaying(true)}
-          onPause={() => setIsPlaying(false)}
-          onEnded={() => setIsPlaying(false)}
+          onTimeUpdate={(e) => {
+            const retry = retryRef.current
+            if (retry && (!retry.metadata || e.currentTarget.error)) return
+            saveVideoFrame(e.currentTarget)
+            completeVideoRetry(e.currentTarget)
+            const target = seekTargetRef.current
+            if (e.currentTarget.seeking) return
+            if (
+              heldRef.current &&
+              target !== null &&
+              Math.abs(e.currentTarget.currentTime - target) > 0.75
+            )
+              return
+            lastPlaybackRef.current.time = e.currentTarget.currentTime
+            onTimeChange(e.currentTarget.currentTime)
+          }}
+          onSeeked={(e) => {
+            completeVideoRetry(e.currentTarget)
+            if (retryRef.current && !retryRef.current.metadata) return
+            if (heldRef.current && seekTargetRef.current !== null) return
+            onTimeChange(e.currentTarget.currentTime)
+          }}
+          onLoadedData={(e) => completeVideoRetry(e.currentTarget)}
+          onCanPlay={(e) => completeVideoRetry(e.currentTarget)}
+          onPlaying={(e) => completeVideoRetry(e.currentTarget)}
+          onPlay={(e) => {
+            const retry = retryRef.current
+            if (retry && !retry.resume) {
+              e.currentTarget.pause()
+              return
+            }
+            lastPlaybackRef.current.playing = true
+            setIsPlaying(true)
+          }}
+          onPause={() => {
+            if (retryRef.current) return
+            lastPlaybackRef.current.playing = false
+            setIsPlaying(false)
+          }}
+          onEnded={() => {
+            lastPlaybackRef.current.playing = false
+            setIsPlaying(false)
+          }}
           onVolumeChange={(e) => {
             setMuted(e.currentTarget.muted)
             setVolume(e.currentTarget.volume)
           }}
-          onError={() => setFailedVideoUrl(videoUrl)}
+          onError={(e) => handleVideoError(e.currentTarget)}
           className="absolute inset-0 size-full object-contain"
         />
       ) : (
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-neutral-900 p-5 text-center text-white/80">
+        <div className="absolute inset-0 z-[45] flex flex-col items-center justify-center gap-2 bg-neutral-900 p-5 text-center text-white/80">
           <p className="text-sm font-medium">{t('recording_media_unavailable_title')}</p>
           <p className="max-w-md text-xs text-white/60">
             {t('recording_media_unavailable_description')}
           </p>
+          <Button type="button" size="sm" variant="outline" onClick={retryUnavailable}>
+            {t('recording_media_try_again')}
+          </Button>
         </div>
       )}
 
@@ -691,13 +1313,44 @@ export function RecordingPlayer({
         style={slideStyle}
         className={`pointer-events-none absolute z-20 ${slideVisible ? 'opacity-100' : 'opacity-0'}`}
       />
-      {/* スライド PDF はあるがまだ最初の描画前: 日本語スライドの漏れを防ぐ黒カバー */}
-      {slideWanted && !paintedSlide && (
+      <canvas
+        ref={holdCanvasRef}
+        data-testid="stage-hold"
+        data-held={held ? 'true' : 'false'}
+        aria-hidden="true"
+        className={
+          'pointer-events-none absolute inset-0 z-40 size-full bg-neutral-900 ' +
+          (held ? 'opacity-100' : 'opacity-0')
+        }
+      />
+      {((held && (showHoldSpinner || !presented)) || retrying) && !slideGaveUp && !mediaError && (
         <div
-          data-testid="stage-slide-pending-cover"
-          style={slideStyle}
-          className="pointer-events-none absolute z-20 bg-black"
-        />
+          data-testid="stage-hold-spinner"
+          className="pointer-events-none absolute inset-0 z-40 flex items-center justify-center"
+        >
+          <span className="size-9 animate-spin rounded-full border-[3px] border-white/30 border-t-white" />
+        </div>
+      )}
+      {slideGaveUp && (
+        <div
+          data-testid="stage-slide-error"
+          className="absolute inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-neutral-900/90 text-white"
+        >
+          <p className="text-sm">{t('recording_media_unavailable_title')}</p>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              setSlideGaveUp(false)
+              pdfFailuresRef.current = 0
+              setFailedPdfUrl(null)
+              setPdfAttempt((n) => n + 1)
+            }}
+          >
+            {t('errors_retry_button')}
+          </Button>
+        </div>
       )}
 
       {/* Layer 3: スライドに重なる話者枠だけ、元動画の同じ位置へ描き戻す */}
@@ -872,22 +1525,6 @@ export function RecordingPlayer({
           </div>
 
           <div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
-            <label className="relative inline-flex items-center">
-              <span className="sr-only">{t('recording_language_label')}</span>
-              <select
-                aria-label={t('recording_language_label')}
-                value={selectedLocale}
-                onChange={(e) => handleSelectLocale(e.target.value)}
-                className="h-8 max-w-24 cursor-pointer appearance-none truncate rounded-full bg-white/15 px-2 text-xs font-medium text-white hover:bg-white/25 focus:outline-none sm:max-w-none sm:px-3 [&>option]:text-black"
-              >
-                {recording.availableLocales.map((code) => (
-                  <option key={code} value={code}>
-                    {getLocaleNativeLabel(code)}
-                  </option>
-                ))}
-              </select>
-            </label>
-
             <label className="relative hidden items-center sm:inline-flex">
               <Gauge className="pointer-events-none absolute start-2 size-3.5 text-white/80" />
               <span className="sr-only">{t('recording_speed_label')}</span>
@@ -917,20 +1554,6 @@ export function RecordingPlayer({
                 <span className="absolute bottom-1 left-1/2 h-0.5 w-4 -translate-x-1/2 rounded bg-red-500" />
               )}
             </button>
-
-            {canCompareSlides && (
-              <button
-                type="button"
-                onClick={onToggleCompare}
-                aria-pressed={compareOpen}
-                className={`hidden h-8 items-center gap-1 rounded-full px-2.5 text-xs font-medium transition-colors sm:inline-flex ${
-                  compareOpen ? 'bg-white text-black' : 'bg-white/15 text-white hover:bg-white/25'
-                }`}
-              >
-                <Columns2 className="size-3.5" />
-                <span className="hidden sm:inline">{t('recording_compare_slides')}</span>
-              </button>
-            )}
 
             <button
               type="button"

@@ -8,6 +8,12 @@ import {
   type Localized,
 } from './users'
 import { isCourseClosed } from '@/lib/course-closure'
+import {
+  UTOKYO_COURSE,
+  UTOKYO_LECTURE,
+  utokyoMaterials,
+  withLocalUTokyoSlides,
+} from '../data/utokyo-ocw'
 
 // コース・講義タイトルは実 backend と同じく表示言語で解決し、単一の `title` と、そのタイトルを選んだ翻訳行の `title_locale` を返す
 const mockCourseList: Array<{
@@ -80,6 +86,13 @@ const mockCourseList: Array<{
     },
     start_date: '2026-04-01',
     instructor_question_enabled: false,
+  },
+  {
+    slug: UTOKYO_COURSE,
+    titles: { ja: 'UTokyo OCW: データマイニング入門 2018' },
+    start_date: null,
+    instructor_question_enabled: false,
+    quiz_disabled: true,
   },
 ]
 
@@ -161,6 +174,13 @@ const mockLectures: Record<
       slug: 'lecture-01',
       titles: { ja: '第1回 形態素解析', en: 'Lecture 1: Morphological Analysis' },
       scheduled_at: '2025-10-08T10:00:00+09:00',
+    },
+  ],
+  [UTOKYO_COURSE]: [
+    {
+      slug: UTOKYO_LECTURE,
+      titles: { ja: 'Unit 1-4: データサイエンスとは (Data Science)' },
+      scheduled_at: null,
     },
   ],
   'openquri-demo': [
@@ -425,7 +445,10 @@ function materialFieldsFromDefinition(def: MockMaterialDefinition) {
 function getMaterialsForLecture(courseSlug: string, lectureSlug: string, lectureTitle: string) {
   const course = mockCourseList.find((c) => c.slug === courseSlug)
   const courseTitle = course ? resolveLocalized(course.titles) : null
-  const defs = lectureMaterials[lectureSlug] ?? defaultMaterials
+  const defs =
+    courseSlug === UTOKYO_COURSE
+      ? utokyoMaterials
+      : (lectureMaterials[lectureSlug] ?? defaultMaterials)
   return defs.map((def, index) => ({
     id: `${courseSlug}-${lectureSlug}-${def.suffix}`,
     ...materialFieldsFromDefinition(def),
@@ -568,7 +591,7 @@ export const materialsHandlers = [
   }),
 
   // Material detail
-  http.get('/v1/materials/:materialId', async ({ params }) => {
+  http.get('/v1/materials/:materialId', async ({ params, request }) => {
     const { materialId } = params as { materialId: string }
     await delay(200)
 
@@ -576,11 +599,13 @@ export const materialsHandlers = [
     if (!material) {
       return HttpResponse.json({ detail: 'Material not found' }, { status: 404 })
     }
-    return HttpResponse.json(withSelectedDocument(material))
+    return HttpResponse.json(
+      withSelectedDocument((await withLocalUTokyoSlides([material], request))[0] ?? material)
+    )
   }),
 
   // 言語を解決せず指定された版だけを返し、存在しない ID は別の版に置き換えず 404 にする
-  http.get('/v1/documents/:documentId', async ({ params }) => {
+  http.get('/v1/documents/:documentId', async ({ params, request }) => {
     const { documentId } = params as { documentId: string }
     await delay(200)
 
@@ -598,7 +623,8 @@ export const materialsHandlers = [
         { status: 404 }
       )
     }
-    const { material, document } = found
+    const material = (await withLocalUTokyoSlides([found.material], request))[0] ?? found.material
+    const document = documentsOf(material.id, material.title).find((d) => d.id === documentId)!
     return HttpResponse.json({
       id: document.id,
       material_id: material.id,
@@ -638,7 +664,9 @@ export const materialsHandlers = [
       } else if (visibleParam === 'false') {
         materials = materials.filter((m) => m.visible === false)
       }
-      return HttpResponse.json(materials.map(toMaterialListItem))
+      return HttpResponse.json(
+        (await withLocalUTokyoSlides(materials, request)).map(toMaterialListItem)
+      )
     }
   ),
 

@@ -10,6 +10,7 @@
   "scripts": {
     "dev": "./scripts/dev.sh",
     "seed": "node scripts/seed-demo.mjs",
+    "fetch:utokyo-slides": "node scripts/fetch-utokyo-slides.mjs",
     "dub": "uv run --project tools/lecture-pipeline --extra gpu quri-lecture-pipeline dub",
     "dev:mock": "pnpm --filter learning-app dev",
     "build": "pnpm --filter learning-app build",

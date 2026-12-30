@@ -6,7 +6,7 @@ import { ApiProvider } from '@/lib/api-context'
 import { api } from '@/lib/api'
 import { RecordingScreen } from './recording-screen'
 import { buildDemoRecording } from '@/mocks/handlers/recordings'
-import type { CaptionMode, SlideViewMode } from '@/features/lecture-recording'
+import type { CaptionMode } from '@/features/lecture-recording'
 
 const meta: Meta<typeof RecordingScreen> = {
   title: 'Screens/RecordingScreen',
@@ -17,21 +17,11 @@ const meta: Meta<typeof RecordingScreen> = {
 export default meta
 type Story = StoryObj<typeof RecordingScreen>
 
-function InteractiveRecordingStory({
-  initialLocale,
-  initialSlideMode = 'single',
-}: {
-  initialLocale: string
-  initialSlideMode?: SlideViewMode
-}) {
+function InteractiveRecordingStory({ initialLocale }: { initialLocale: string }) {
   const recording = buildDemoRecording('ai-basics', 'lecture-01')
-  const [selectedLocale, setSelectedLocale] = useState(initialLocale)
-  const [selectedSlideLocale, setSelectedSlideLocale] = useState(initialLocale)
+  const selectedLocale = initialLocale
   const [captionMode, setCaptionMode] = useState<CaptionMode>('selected')
   const [playbackRate, setPlaybackRate] = useState(1)
-  const [followSlides, setFollowSlides] = useState(true)
-  const [slideViewMode, setSlideViewMode] = useState<SlideViewMode>(initialSlideMode)
-  const [showSourceInline, setShowSourceInline] = useState(true)
   const [searchQuery, setSearchQuery] = useState('')
 
   const [queryClient] = useState(() => new QueryClient())
@@ -42,21 +32,12 @@ function InteractiveRecordingStory({
           lectureTitle="Lecture 1: Multimodal Retrieval-Augmented Generation"
           recording={recording}
           selectedLocale={selectedLocale}
-          selectedSlideLocale={selectedSlideLocale}
           captionMode={captionMode}
           playbackRate={playbackRate}
-          followSlides={followSlides}
-          slideViewMode={slideViewMode}
-          showSourceInline={showSourceInline}
           searchQuery={searchQuery}
           onBack={() => undefined}
-          onSelectLocale={setSelectedLocale}
-          onSelectSlideLocale={setSelectedSlideLocale}
           onCaptionModeChange={setCaptionMode}
           onPlaybackRateChange={setPlaybackRate}
-          onToggleFollowSlides={setFollowSlides}
-          onSlideViewModeChange={setSlideViewMode}
-          onToggleShowSourceInline={setShowSourceInline}
           onSearchQueryChange={setSearchQuery}
         />
       </ApiProvider>
@@ -68,8 +49,8 @@ export const EnglishDefault: Story = {
   render: () => <InteractiveRecordingStory initialLocale="en" />,
 }
 
-export const ArabicRtlSideBySide: Story = {
-  render: () => <InteractiveRecordingStory initialLocale="ar" initialSlideMode="side-by-side" />,
+export const ArabicRtl: Story = {
+  render: () => <InteractiveRecordingStory initialLocale="ar" />,
 }
 
 export const JapaneseOriginal: Story = {

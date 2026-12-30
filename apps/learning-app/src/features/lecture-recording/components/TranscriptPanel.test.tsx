@@ -20,9 +20,7 @@ describe('TranscriptPanel', () => {
         selectedLocale="ar"
         sourceLocale="ja"
         currentTime={26}
-        showSourceInline={false}
         searchQuery=""
-        onToggleShowSourceInline={vi.fn()}
         onSearchQueryChange={vi.fn()}
         onSeekToLine={onSeekToLine}
         onSelectSlidePage={onSelectSlidePage}
@@ -41,7 +39,7 @@ describe('TranscriptPanel', () => {
     expect(onSelectSlidePage).toHaveBeenCalledWith(2)
   })
 
-  it('reveals original sourceLocale text inline when toggled', () => {
+  it('reveals the original sourceLocale text from the per-line link', () => {
     const demo = buildDemoRecording('ai-basics', 'lecture-01')
 
     render(
@@ -50,9 +48,7 @@ describe('TranscriptPanel', () => {
         selectedLocale="es"
         sourceLocale="ja"
         currentTime={0}
-        showSourceInline={true}
         searchQuery=""
-        onToggleShowSourceInline={vi.fn()}
         onSearchQueryChange={vi.fn()}
         onSeekToLine={vi.fn()}
         onSelectSlidePage={vi.fn()}
@@ -60,6 +56,8 @@ describe('TranscriptPanel', () => {
     )
 
     expect(screen.getByText(demo.lines[0]!.text.es!)).toBeInTheDocument()
+    expect(screen.queryByText(demo.lines[0]!.text.ja!)).not.toBeInTheDocument()
+    fireEvent.click(screen.getAllByRole('button', { name: 'Show original' })[0]!)
     expect(screen.getByText(demo.lines[0]!.text.ja!)).toBeInTheDocument()
   })
   it('keeps the first line at the top on initial load even when offsetTop is page-relative', () => {
@@ -100,9 +98,7 @@ describe('TranscriptPanel', () => {
           selectedLocale="en"
           sourceLocale="ja"
           currentTime={0}
-          showSourceInline={false}
           searchQuery=""
-          onToggleShowSourceInline={vi.fn()}
           onSearchQueryChange={vi.fn()}
           onSeekToLine={vi.fn()}
           onSelectSlidePage={vi.fn()}
