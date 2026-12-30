@@ -22,6 +22,7 @@ from uuid import UUID
 from quri_chat_core.domain.retrieval import RetrievedBlock
 
 from src.infrastructure.embeddings import Embedder
+from src.infrastructure.recording_index import RECORDING_URI_PREFIX, recording_tables_exist
 
 logger = logging.getLogger(__name__)
 
@@ -79,6 +80,38 @@ def _cosine_similarity(query: list[float], target: array) -> float:
         return 0.0
     return dot / ((q_norm**0.5) * (t_norm**0.5))
 
+
+# Older lecture transcripts without times are hidden materials. Once the same lecture's
+# recording is indexed with times, leave the untimed copy out so it does not take result slots.
+_UNTIMED_TRANSCRIPT_EXCLUSION = """
+    NOT (
+        m.visible = 0
+        AND (m.title LIKE '%書き起こし%' OR m.title LIKE '%文字起こし%'
+             OR lower(m.title) LIKE '%transcript%')
+        AND EXISTS (
+            SELECT 1 FROM recording_materials rm
+            WHERE rm.course_slug = m.course_slug AND rm.lecture_slug = m.lecture_slug
+        )
+    )
+"""
+
+_RECORDING_COLUMNS = f"""
+    b.id            AS block_id,
+    b.content       AS content,
+    NULL            AS page_number,
+    m.id            AS material_id,
+    m.label         AS title,
+    1               AS visible,
+    '{RECORDING_URI_PREFIX}' || m.course_slug || '/' || m.lecture_slug AS file_name,
+    m.course_slug   AS course_slug,
+    m.lecture_slug  AS lecture_slug
+"""
+
+# Recordings of lectures hidden by LECTURE_ALLOWLIST are hidden too: the allowlist turns
+# `lectures` into a view that lists only the allowed lectures.
+_RECORDING_SCOPE_LECTURES = (
+    " AND (m.course_slug, m.lecture_slug) IN (SELECT course_slug, slug FROM lectures)"
+)
 
 _BLOCK_COLUMNS = """
     b.id            AS block_id,
@@ -166,13 +199,58 @@ class SqliteKeywordRetriever:
             sql += " AND m.lecture_slug = ?"
             params.append(lecture_slug)
 
+        has_recordings = recording_tables_exist(self._conn)
+        if has_recordings:
+            sql += " AND " + _UNTIMED_TRANSCRIPT_EXCLUSION
         sql += " ORDER BY hit_count DESC, b.rowid DESC LIMIT ?"
         params.append(self._top_k)
 
         rows = self._conn.execute(sql, params).fetchall()
-        results = [_row_to_block(row, retrieval_source="keyword", score=1.0) for row in rows]
+        ranked: list[tuple[int, int, RetrievedBlock]] = [
+            (int(row["hit_count"]), 1, _row_to_block(row, retrieval_source="keyword", score=1.0))
+            for row in rows
+        ]
+        if has_recordings:
+            ranked += self._recording_hits(
+                like_clauses, hit_count_expr, words, course_slug, lecture_slug
+            )
+        ranked.sort(key=lambda item: (item[0], item[1]), reverse=True)
+        results = [block for _, _, block in ranked[: self._top_k]]
         logger.info("キーワード検索完了: query=%r, 件数=%d", query, len(results))
         return results
+
+    def _recording_hits(
+        self,
+        like_clauses: list[str],
+        hit_count_expr: str,
+        words: list[str],
+        course_slug: str | None,
+        lecture_slug: str | None,
+    ) -> list[tuple[int, int, RetrievedBlock]]:
+        params: list[Any] = [f"%{_escape_like(word)}%" for word in words]
+        params = params + params
+        where_like = (
+            like_clauses[0] if len(like_clauses) == 1 else "(" + " OR ".join(like_clauses) + ")"
+        )
+        sql = f"""
+            SELECT {_RECORDING_COLUMNS}, ({hit_count_expr}) AS hit_count
+            FROM recording_blocks b
+            INNER JOIN recording_materials m ON m.id = b.material_id
+            WHERE {where_like}{_RECORDING_SCOPE_LECTURES}
+        """
+        if course_slug:
+            sql += " AND m.course_slug = ?"
+            params.append(course_slug)
+        if lecture_slug:
+            sql += " AND m.lecture_slug = ?"
+            params.append(lecture_slug)
+        sql += " ORDER BY hit_count DESC, b.rowid DESC LIMIT ?"
+        params.append(self._top_k)
+        return [
+            # On equal hits, prefer the timed recording passage (2 > 1).
+            (int(row["hit_count"]), 2, _row_to_block(row, retrieval_source="keyword", score=1.0))
+            for row in self._conn.execute(sql, params).fetchall()
+        ]
 
 
 class SqliteVectorRetriever:
@@ -226,11 +304,37 @@ class SqliteVectorRetriever:
         if lecture_slug:
             sql += " AND m.lecture_slug = ?"
             params.append(lecture_slug)
+        has_recordings = recording_tables_exist(self._conn)
+        if has_recordings:
+            sql += " AND " + _UNTIMED_TRANSCRIPT_EXCLUSION
 
         scored: list[tuple[float, sqlite3.Row]] = []
         for row in self._conn.execute(sql, params):
             score = _cosine_similarity(embedding, _blob_to_embedding(row["embedding"]))
             scored.append((score, row))
+
+        if has_recordings:
+            rparams: list[Any] = []
+            rsql = f"""
+                SELECT {_RECORDING_COLUMNS}, c.embedding AS embedding
+                FROM recording_chunks c
+                INNER JOIN recording_blocks b ON b.id = c.block_id
+                INNER JOIN recording_materials m ON m.id = b.material_id
+                WHERE 1 = 1{_RECORDING_SCOPE_LECTURES}
+            """
+            if course_slug:
+                rsql += " AND m.course_slug = ?"
+                rparams.append(course_slug)
+            if lecture_slug:
+                rsql += " AND m.lecture_slug = ?"
+                rparams.append(lecture_slug)
+            best: dict[str, tuple[float, sqlite3.Row]] = {}
+            for row in self._conn.execute(rsql, rparams):
+                score = _cosine_similarity(embedding, _blob_to_embedding(row["embedding"]))
+                prev = best.get(row["block_id"])
+                if prev is None or score > prev[0]:
+                    best[row["block_id"]] = (score, row)
+            scored.extend(best.values())
 
         scored.sort(key=lambda pair: pair[0], reverse=True)
 

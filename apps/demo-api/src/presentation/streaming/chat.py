@@ -78,6 +78,12 @@ async def stream_chat(
     http_request: Request,
 ) -> StreamingResponse:
     """チャットストリーミングを実行する（SSE）"""
+    limiter = getattr(http_request.app.state, "question_limiter", None)
+    if limiter is not None and not limiter.allow():
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many questions in the last hour. Please try again later.",
+        )
     domain_scope = _contract_scope_to_domain(request.scope.root if request.scope else None)
     domain_references: tuple[DomainContextReference, ...] = ()
     if request.references:

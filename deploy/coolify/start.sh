@@ -6,11 +6,16 @@ export INDEX_DB_PATH=$DATA/index.sqlite
 export CHAT_DB_PATH=$DATA/chat.sqlite
 export MATERIALS_DIR=$DATA/materials
 export RECORDINGS_DIR=$DATA/recordings
-# Course chat stays offline: no real LLM key is deployed. The placeholder only
-# lets demo-api start; chat answers will fail.
-export LLM_PROVIDER=gemini
-export GEMINI_API_KEY="${GEMINI_API_KEY:-offline-no-key}"
-export ANSWER_AGENT_MODEL_NAME="${ANSWER_AGENT_MODEL_NAME:-gemini-3.5-flash-lite}"
+# Course chat uses Google Cloud (Vertex AI) when VERTEX_SA_JSON is set as a secret
+# for this app. Without it, the placeholder key only lets demo-api start and chat fails.
+if [ -n "${VERTEX_SA_JSON:-}" ]; then
+  export LLM_PROVIDER=vertex
+  export ANSWER_AGENT_MODEL_NAME="${ANSWER_AGENT_MODEL_NAME:-gemini-3-flash-preview}"
+else
+  export LLM_PROVIDER=gemini
+  export GEMINI_API_KEY="${GEMINI_API_KEY:-offline-no-key}"
+  export ANSWER_AGENT_MODEL_NAME="${ANSWER_AGENT_MODEL_NAME:-gemini-3.5-flash-lite}"
+fi
 
 # Basic-auth password file: mounted file, or written from the Coolify env var
 # OPENQURI_HTPASSWD (an htpasswd line, "user:hash").

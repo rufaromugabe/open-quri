@@ -12,6 +12,9 @@ services:
       - "80"
     environment:
       LECTURE_ALLOWLIST: ${LECTURE_ALLOWLIST:-}
+      VERTEX_SA_JSON: ${VERTEX_SA_JSON:-}
+      ANSWER_AGENT_MODEL_NAME: ${ANSWER_AGENT_MODEL_NAME:-}
+      CHAT_QUESTIONS_PER_HOUR: ${CHAT_QUESTIONS_PER_HOUR:-30}
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-https://quri.paywat.co.zw}
       CORS_ORIGINS: ${CORS_ORIGINS:-https://quri.paywat.co.zw}
     volumes:

@@ -9,8 +9,10 @@ import {
   type LectureRecording,
   type RecordingPlayerHandle,
   type RecordingTranscriptLine,
+  mapSourceTimeToTrack,
 } from '@/features/lecture-recording'
 import { useTranslation } from '@/i18n/messages'
+
 import { getContentLocaleAttributes } from '@/lib/content-locale'
 
 export interface RecordingScreenProps {
@@ -25,6 +27,10 @@ export interface RecordingScreenProps {
   onCaptionModeChange: (mode: CaptionMode) => void
   onPlaybackRateChange: (rate: number) => void
   onSearchQueryChange: (query: string) => void
+  /** Moment on the recording timeline to open at, from a link such as ?t=1692.84 */
+  startAt?: number | null
+  /** Changes whenever the link's time changes, so following another link seeks again */
+  startAtKey?: string | null
 }
 
 /** 講義録画のビュー（デスクトップでは左に 16:9 のビデオ、右に文字起こし。狭い画面では文字起こしを下に表示）。 */
@@ -40,10 +46,44 @@ export function RecordingScreen({
   onCaptionModeChange,
   onPlaybackRateChange,
   onSearchQueryChange,
+  startAt = null,
+  startAtKey = null,
 }: RecordingScreenProps) {
   const t = useTranslation()
   const playerRef = useRef<RecordingPlayerHandle>(null)
   const [currentTime, setCurrentTime] = useState(0)
+  const appliedMomentRef = useRef<string | null>(null)
+
+  useEffect(() => {
+    if (startAt === null || startAt === undefined) return
+    const key = `${startAtKey ?? ''}|${startAt}|${selectedLocale}`
+    if (appliedMomentRef.current === key) return
+    let tries = 0
+    let timer = 0
+    const apply = () => {
+      const player = playerRef.current
+      if (!player) {
+        if (tries++ < 50) timer = window.setTimeout(apply, 100)
+        return
+      }
+      appliedMomentRef.current = key
+      const video = document.querySelector<HTMLVideoElement>('[data-testid="stage-video"]')
+      const trackDuration =
+        video && Number.isFinite(video.duration) && video.duration > 0 ? video.duration : null
+      // Wait briefly for metadata so the time can be mapped onto the track being played.
+      if (trackDuration === null && tries++ < 50) {
+        appliedMomentRef.current = null
+        timer = window.setTimeout(apply, 100)
+        return
+      }
+      const target = mapSourceTimeToTrack(startAt, recording.duration, trackDuration)
+      player.seekTo(target)
+      // Do not force playback: phones often block autoplay, and the play button stays available.
+      if (video && !video.paused) video.pause()
+    }
+    timer = window.setTimeout(apply, 0)
+    return () => window.clearTimeout(timer)
+  }, [startAt, startAtKey, selectedLocale, recording.duration])
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {

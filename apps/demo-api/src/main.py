@@ -1,5 +1,7 @@
 """Composition Root - アプリケーションエントリーポイント"""
 
+import asyncio
+import logging
 import mimetypes
 import sqlite3
 import sys
@@ -26,6 +28,12 @@ from src.infrastructure.lecture_allowlist import (
     apply_lecture_allowlist,
 )
 from src.infrastructure.llm_provider import LlmProvider, create_llm_provider
+from src.infrastructure.recording_citations import RecordingCitationEngine
+from src.infrastructure.recording_index import (
+    ensure_recording_tables,
+    recording_tables_exist,
+    sync_recording_index,
+)
 from src.infrastructure.repositories.thread_repository import SqliteThreadRepository
 from src.infrastructure.retrieval.sqlite_retriever import (
     SqliteKeywordRetriever,
@@ -41,6 +49,8 @@ from src.presentation.rest.threads import router as threads_router
 from src.presentation.rest.users import router as users_router
 from src.presentation.streaming.chat import router as chat_router
 
+logger = logging.getLogger(__name__)
+
 mimetypes.add_type("video/mp4", ".m4s")
 mimetypes.add_type("application/vnd.apple.mpegurl", ".m3u8")
 
@@ -48,6 +58,41 @@ _EXAMPLE_MODEL_NAMES: dict[LlmProviderName, str] = {
     "openai": "gpt-5.6-luna",
     "gemini": "gemini-3.5-flash-lite（Gemini API の無料枠で使える）",
 }
+
+
+def _run_sync(coro):  # type: ignore[no-untyped-def]
+    """Run a coroutine from the app factory, even when a loop is already running."""
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(coro)
+    import concurrent.futures
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+        return pool.submit(asyncio.run, coro).result()
+
+
+class QuestionLimiter:
+    """Site-wide cap on chat questions in a rolling hour, so paid model use stays bounded."""
+
+    def __init__(self, per_hour: int):
+        from collections import deque
+
+        self.per_hour = per_hour
+        self._times: deque[float] = deque()
+
+    def allow(self) -> bool:
+        import time
+
+        if self.per_hour <= 0:
+            return True
+        now = time.monotonic()
+        while self._times and now - self._times[0] >= 3600:
+            self._times.popleft()
+        if len(self._times) >= self.per_hour:
+            return False
+        self._times.append(now)
+        return True
 
 
 def validate_settings(settings: AgentSettings) -> None:
@@ -106,10 +151,44 @@ def create_app(
 
     # 索引 DB 接続
     _index_conn: sqlite3.Connection
+    startup_provider: LlmProvider | None = llm_provider
     if index_conn is not None:
         _index_conn = index_conn
     else:
-        _index_conn = connect_index(Path(settings.index_db_path))  # IndexNotFoundError を伝播
+        index_path = Path(settings.index_db_path)
+        if index_path.exists():
+            # Make sure the recording tables exist before the read-only connection opens.
+            writable = sqlite3.connect(index_path)
+            try:
+                had_tables = recording_tables_exist(writable)
+                if not had_tables:
+                    # Back up the index on the data volume before recordings are first added.
+                    backup = index_path.with_name(index_path.name + ".before-recordings.bak")
+                    if not backup.exists():
+                        dest = sqlite3.connect(backup)
+                        try:
+                            writable.backup(dest)
+                        finally:
+                            dest.close()
+                ensure_recording_tables(writable)
+                writable.commit()
+            finally:
+                writable.close()
+            if settings.recording_index_on_startup and chat_engine is None:
+                try:
+                    if startup_provider is None:
+                        startup_provider = create_llm_provider(settings)
+                    summary = _run_sync(
+                        sync_recording_index(
+                            index_path,
+                            Path(settings.recordings_dir),
+                            startup_provider.create_embedder(),
+                        )
+                    )
+                    logger.info("recording index sync: %s", summary)
+                except Exception as e:  # keep serving even if recordings cannot be indexed
+                    logger.warning("recording index sync skipped: %s", type(e).__name__)
+        _index_conn = connect_index(index_path)  # IndexNotFoundError を伝播
 
     lecture_limit = apply_lecture_allowlist(_index_conn, settings.lecture_allowlist)
 
@@ -124,7 +203,7 @@ def create_app(
     # エンジン構築（テスト時は注入されたエンジンを使用）
     if chat_engine is None:
         if llm_provider is None:
-            llm_provider = create_llm_provider(settings)
+            llm_provider = startup_provider or create_llm_provider(settings)
         model = llm_provider.create_chat_model(settings.answer_agent_model_name)
         embedder = llm_provider.create_embedder()
         # IndexEmbeddingModelMismatchError を伝播（違うモデルの埋め込みでは検索が的外れになる）
@@ -155,6 +234,16 @@ def create_app(
             tool_factories=[keyword_factory, vector_factory],
             usage_limits=DEFAULT_USAGE_LIMITS,
             trace_sink=trace_log.receive if trace_log is not None else None,
+            extra_instructions=(
+                "Some search results are passages from a lecture recording transcript. "
+                "Each line in them starts with its time in the recording, like [28:12]. "
+                "When a recording passage supports the answer, include its source reference "
+                "in used_source_refs, just like a material. The app turns it into a link "
+                "to that moment in the recording. Do not write timestamps in the answer text."
+            ),
+        )
+        chat_engine = RecordingCitationEngine(
+            chat_engine, _index_conn, public_base_url=settings.public_base_url
         )
 
     # アプリケーション層の構築
@@ -221,6 +310,7 @@ def create_app(
     app.state.settings = settings
     app.state.chat_conn = chat_conn
     app.state.index_conn = _index_conn
+    app.state.question_limiter = QuestionLimiter(settings.chat_questions_per_hour)
 
     # ルーターの登録
     app.include_router(health_router)

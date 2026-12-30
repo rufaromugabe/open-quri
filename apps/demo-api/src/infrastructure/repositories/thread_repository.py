@@ -102,6 +102,7 @@ def _citations_to_json(citations: tuple[SourceDocument, ...]) -> str | None:
     安定したフィールドのみ永続化する: source_type, media_type, title, excerpt,
     material_id, page_number。document_type / source_uri は永続化せず、読み取り時は
     SourceDocument のデフォルト（file / 空文字）に戻る。
+    録画の該当箇所へのリンク（document_type=link）だけは、履歴でも開けるように保存する。
     """
     if not citations:
         return None
@@ -114,6 +115,11 @@ def _citations_to_json(citations: tuple[SourceDocument, ...]) -> str | None:
                 "excerpt": c.excerpt,
                 "material_id": str(c.material_id),
                 "page_number": c.page_number,
+                **(
+                    {"document_type": "link", "source_uri": c.source_uri}
+                    if c.document_type == "link" and c.is_external_link()
+                    else {}
+                ),
             }
             for c in citations
         ]
@@ -138,6 +144,12 @@ def _json_to_citations(s: str | None, message_id: UUID) -> tuple[SourceDocument,
                 excerpt=item["excerpt"],
                 material_id=UUID(item["material_id"]),
                 page_number=item.get("page_number"),
+                **(
+                    {"document_type": "link", "source_uri": item["source_uri"]}
+                    if item.get("document_type") == "link"
+                    and isinstance(item.get("source_uri"), str)
+                    else {}
+                ),
             )
             for item in data
         )

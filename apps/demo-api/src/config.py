@@ -5,7 +5,7 @@ from typing import Literal
 from pydantic_settings import BaseSettings
 
 # チャット応答と質問の埋め込みに使う API の提供元。索引を作るときにも同じ値を使う
-LlmProviderName = Literal["openai", "gemini"]
+LlmProviderName = Literal["openai", "gemini", "vertex"]
 
 
 class AgentSettings(BaseSettings):
@@ -14,6 +14,13 @@ class AgentSettings(BaseSettings):
     llm_provider: LlmProviderName = "openai"
     openai_api_key: str = ""
     gemini_api_key: str = ""
+    # Google Cloud (Vertex AI) service-account JSON, used when LLM_PROVIDER=vertex
+    vertex_sa_json: str = ""
+    vertex_location: str = "global"
+    # Site-wide cap on chat questions per rolling hour (0 disables the cap)
+    chat_questions_per_hour: int = 30
+    # Index lecture recording transcripts with times when the server starts
+    recording_index_on_startup: bool = True
     answer_agent_model_name: str = ""
     index_db_path: str = "data/index.sqlite"
     chat_db_path: str = "data/chat.sqlite"
@@ -41,6 +48,10 @@ class AgentSettings(BaseSettings):
                 api_key, env_name, placeholder = self.openai_api_key, "OPENAI_API_KEY", "openai"
             case "gemini":
                 api_key, env_name, placeholder = self.gemini_api_key, "GEMINI_API_KEY", "gemini"
+        if self.llm_provider == "vertex":
+            if not self.vertex_sa_json.strip():
+                raise RuntimeError("VERTEX_SA_JSON が設定されていません（LLM_PROVIDER=vertex）。")
+            return "vertex"
         if not api_key:
             raise RuntimeError(
                 f"{env_name} が設定されていません（LLM_PROVIDER={self.llm_provider}）。\n"

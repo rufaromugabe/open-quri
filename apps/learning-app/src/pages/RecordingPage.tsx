@@ -1,8 +1,13 @@
 import { useEffect } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Button } from '@quri/ui/button'
 import { RecordingScreen } from '@/components/screen/recording/recording-screen'
-import { resolveRecordingLocale, useRecordingStore } from '@/features/lecture-recording'
+import {
+  parseMomentParam,
+  resolveRecordingLocale,
+  useRecordingStore,
+} from '@/features/lecture-recording'
+
 import { useApi } from '@/lib/api-context'
 import { useTranslation } from '@/i18n/messages'
 import { useLocaleStore } from '@/stores/localeStore'
@@ -12,6 +17,10 @@ export default function RecordingPage() {
   const navigate = useNavigate()
   const $api = useApi()
   const displayLocale = useLocaleStore((s) => s.locale)
+  const [searchParams] = useSearchParams()
+  // ?t=<seconds> opens the recording at that moment (links from chat citations).
+  const momentParam = searchParams.get('t')
+  const startAt = parseMomentParam(momentParam)
   const { courseSlug, lectureSlug } = useParams<{
     courseSlug: string
     lectureSlug: string
@@ -105,6 +114,8 @@ export default function RecordingPage() {
       onCaptionModeChange={setCaptionMode}
       onPlaybackRateChange={setPlaybackRate}
       onSearchQueryChange={setSearchQuery}
+      startAt={startAt}
+      startAtKey={momentParam}
     />
   )
 }

@@ -30,3 +30,4 @@ export type {
   RecordingSpeakerBox,
   CaptionMode,
 } from './types'
+export { parseMomentParam, mapSourceTimeToTrack } from './lib/recording-moment'

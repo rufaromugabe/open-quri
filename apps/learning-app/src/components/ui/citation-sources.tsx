@@ -1,8 +1,9 @@
 import * as React from 'react'
-import { FileText, ExternalLink, ChevronDown } from 'lucide-react'
+import { FileText, ExternalLink, ChevronDown, PlayCircle } from 'lucide-react'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { cn } from '@/lib/utils'
 import { useTranslation } from '@/i18n/messages'
+import { recordingMomentPath } from '@/lib/recording-moment-link'
 
 /** 引用元1件のデータ */
 export interface CitationSourceItem {
@@ -25,6 +26,7 @@ export interface CitationSourceItem {
 }
 
 /** アシスタント回答の引用元を、件数を出す折りたたみリストで表示する */
+
 function CitationSources({
   sources,
   onSourceClick,
@@ -89,6 +91,18 @@ function CitationSourceCard({
       )}
     </>
   )
+
+  const recordingPath =
+    isLink && externalUrl != null ? recordingMomentPath(externalUrl, window.location.origin) : null
+  if (recordingPath != null) {
+    // A moment in a lecture recording: open it in the app, in Quri's display language.
+    return (
+      <a href={recordingPath} data-slot="citation-source-card" className={cardClassName}>
+        <PlayCircle className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <span className="truncate">{title}</span>
+      </a>
+    )
+  }
 
   if (isLink && externalUrl != null) {
     return (

@@ -56,6 +56,33 @@ class GeminiLlmProvider:
         return GeminiEmbedder(self._client)
 
 
+class VertexLlmProvider(GeminiLlmProvider):
+    """Google Cloud (Vertex AI) で応答と埋め込みを作る。サービスアカウントの JSON を使う。
+
+    埋め込みは Gemini API と同じ gemini-embedding-001（768 次元）なので、Gemini API で作った索引をそのまま検索できる。
+    """
+
+
+def vertex_client(settings: AgentSettings) -> genai.Client:
+    import json
+
+    from google.oauth2 import service_account
+
+    try:
+        info = json.loads(settings.vertex_sa_json)
+    except ValueError:
+        raise RuntimeError("VERTEX_SA_JSON が JSON として読めません。") from None
+    credentials = service_account.Credentials.from_service_account_info(
+        info, scopes=["https://www.googleapis.com/auth/cloud-platform"]
+    )
+    return genai.Client(
+        vertexai=True,
+        project=info.get("project_id"),
+        location=settings.vertex_location,
+        credentials=credentials,
+    )
+
+
 def create_llm_provider(settings: AgentSettings) -> LlmProvider:
     """LLM_PROVIDER に応じた LlmProvider を作る。
 
@@ -68,3 +95,5 @@ def create_llm_provider(settings: AgentSettings) -> LlmProvider:
             return OpenAILlmProvider(api_key)
         case "gemini":
             return GeminiLlmProvider(genai.Client(api_key=api_key))
+        case "vertex":
+            return VertexLlmProvider(vertex_client(settings))
