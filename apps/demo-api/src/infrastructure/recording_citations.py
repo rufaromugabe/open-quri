@@ -147,6 +147,24 @@ def _prefix(feature: str) -> str:
     return feature
 
 
+def _span_nearest_first_step(answer: str, spans: list[str]) -> str | None:
+    """The highlighted claim closest to the words that say it is the first step."""
+    marker = _FIRST_STEP_RE.search(answer)
+    if marker is None:
+        return None
+    best = None
+    best_dist = None
+    for match in _EMPHASIS_RE.finditer(answer):
+        span = next(g for g in match.groups() if g)
+        if span not in spans:
+            continue
+        dist = min(abs(match.start() - marker.end()), abs(marker.start() - match.end()))
+        if best_dist is None or dist < best_dist:
+            best_dist = dist
+            best = span
+    return best
+
+
 def refine_line(
     lines: list[TranscriptLine],
     chosen: TranscriptLine | None,
@@ -175,6 +193,17 @@ def refine_line(
     if not strong:
         return chosen
     if _FIRST_STEP_RE.search(question):
+        claim = _span_nearest_first_step(answer, spans)
+        if claim is not None:
+            best_line = None
+            best_score = 0.0
+            for line in lines:
+                score, _ = _span_match(line, [claim])
+                if score > best_score:
+                    best_score = score
+                    best_line = line
+            if best_line is not None and best_score >= 0.6:
+                return best_line
         return strong[0][0]
     question_feats = {_prefix(f) for f in _features(question)}
     related = [
@@ -407,8 +436,8 @@ def line_states_claim(line: TranscriptLine, answer: str) -> bool:
 
 _NOT_COVERED_RE = re.compile(
     r"no mention|not mention|does not cover|doesn't cover|not covered|do not mention|"
-    r"no mencion|no se mencion|no hace una menci|no habla|no se discute|"
-    r"言及して|触れてい|説明していません|記載はあり|扱ってい|含まれてい",
+    r"no mencion|no se mencion|no hace una menci|no habla|no se discute|ninguna menci|"
+    r"言及していません|言及していない|触れていません|触れていない|説明していません|記載はありません|扱っていません|含まれていません",
     re.I,
 )
 

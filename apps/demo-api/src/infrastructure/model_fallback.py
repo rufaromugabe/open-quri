@@ -140,4 +140,4 @@ async def _drain(
 
 def _log_answer(response: ModelResponse) -> None:
     if any(isinstance(p, TextPart) and p.content.strip() for p in response.parts):
-        logger.info("chat answer model: %s", response.model_name or "unknown")
+        logger.warning("chat answer model: %s", response.model_name or "unknown")
