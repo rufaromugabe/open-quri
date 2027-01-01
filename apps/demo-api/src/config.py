@@ -29,6 +29,13 @@ class AgentSettings(BaseSettings):
     materials_dir: str = "data/materials"
     recordings_dir: str = "data/recordings"
     public_base_url: str = "http://localhost:8001"
+    # Lecture video/audio delivery: "local" serves /static/recordings from this server,
+    # "r2" returns short-lived signed URLs on media_base_url (Cloudflare Worker + private R2 bucket).
+    media_backend: str = "local"
+    media_base_url: str = ""
+    media_signing_secret: str = ""
+    # Signed media URLs stay valid this long (12 h covers a 2 h lecture plus pauses)
+    media_url_ttl_seconds: int = 43200
     cors_origins: str = "http://localhost:5173"
     # Restrict courses to selected lectures without changing the index:
     # course:lecture-a,lecture-b;other-course:lecture-c. Course-wide 'common' materials stay.

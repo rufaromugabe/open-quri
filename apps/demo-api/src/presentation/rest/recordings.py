@@ -7,6 +7,8 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException, Request, status
 from py_models import LectureRecording
 
+from src.presentation.rest.media_signing import signed_media_url
+
 router = APIRouter(tags=["lectures"])
 
 _SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
@@ -57,9 +59,14 @@ async def get_lecture_recording(
     if isinstance(media, dict):
         for track in media.values():
             if isinstance(track, dict) and isinstance(track.get("videoUrl"), str):
-                track["videoUrl"] = _resolve_media_url(
-                    track["videoUrl"],
-                    public_base_url=settings.public_base_url,
+                track["videoUrl"] = signed_media_url(
+                    _resolve_media_url(
+                        track["videoUrl"],
+                        public_base_url=settings.public_base_url,
+                        course_slug=course_slug,
+                        lecture_slug=lecture_slug,
+                    ),
+                    settings=settings,
                     course_slug=course_slug,
                     lecture_slug=lecture_slug,
                 )
