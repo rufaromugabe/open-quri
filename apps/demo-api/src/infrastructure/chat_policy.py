@@ -33,19 +33,32 @@ from pydantic_ai.usage import UsageLimits
 
 logger = logging.getLogger(__name__)
 
-LANGUAGE_NAMES = {"en": "English", "ja": "Japanese", "es": "Spanish", "ko": "Korean"}
+LANGUAGE_NAMES = {
+    "en": "English",
+    "ja": "Japanese",
+    "es": "Spanish",
+    "fr": "French",
+    "ar": "Arabic",
+    "hi": "Hindi",
+    "ko": "Korean",
+}
 
 NOT_COVERED = {
     "en": "This lecture does not cover that topic.",
     "ja": "この講義では、そのトピックについて説明していません。",
     "es": "Esta clase no contiene información sobre ese tema.",
+    "fr": "Ce cours ne traite pas de ce sujet.",
+    "ar": "لا تتناول هذه المحاضرة هذا الموضوع.",
+    "hi": "इस व्याख्यान में इस विषय को शामिल नहीं किया गया है।",
     "ko": "This lecture does not cover that topic.",
 }
 
 _KANA = re.compile(r"[\u3040-\u30ff\u31f0-\u31ff\uff66-\uff9f]")
 _HAN = re.compile(r"[\u3400-\u9fff]")
 _HANGUL = re.compile(r"[\uac00-\ud7af]")
-_WORD = re.compile(r"[a-záéíóúüñ]+", re.I)
+_ARABIC = re.compile(r"[\u0600-\u06ff]")
+_DEVANAGARI = re.compile(r"[\u0900-\u097f]")
+_WORD = re.compile(r"[a-zàâçéèêëîïôùûüñáíóúœ]+", re.I)
 
 _EN = set(
     "the what which who how when where does do did is are was were be this that these those "
@@ -54,40 +67,59 @@ _EN = set(
 )
 _ES = set(
     "qué que cuál cuáles quien quién cómo como cuándo cuando dónde donde por para del los "
-    "las el la un una unos unas es son está están dice dijo dice profesor profesora sobre "
-    "en de se su sus al y o con clase lección explica explicar hay no este esta eso "
+    "las el la un una unos unas es son está están dice dijo profesor profesora sobre "
+    "en de se su sus al y o con clase lección explica explicar hay este esta eso "
     "primer primera primeros paso".split()
+)
+_FR = set(
+    "le la les des du un une est sont dans sur avec pour par pas plus que qui quoi "
+    "quel quelle quels quelles comment pourquoi quand où ce cette ces cours leçon "
+    "explique expliquer professeur dit".split()
 )
 
 
 def detect_language(text: str) -> str | None:
-    """Detect English, Japanese, Spanish or Korean without calling a model."""
+    """Detect the question or answer language without calling a model."""
     # Titles in quotes may be in another language than the question or answer.
     unquoted = re.sub(r'「[^」]*」|『[^』]*』|"[^"\n]*"|“[^”]*”|\x60[^\x60]*\x60', " ", text)
     sample = unquoted if unquoted.strip() else text
     kana = len(_KANA.findall(sample))
     han = len(_HAN.findall(sample))
     hangul = len(_HANGUL.findall(sample))
+    arabic = len(_ARABIC.findall(sample))
+    devanagari = len(_DEVANAGARI.findall(sample))
     words = [w.lower() for w in _WORD.findall(sample)]
-    en = sum(w in _EN and w not in _ES for w in words)
-    es = sum(w in _ES and w not in _EN for w in words)
+    en = sum(w in _EN and w not in _ES and w not in _FR for w in words)
+    es = sum(w in _ES and w not in _EN and w not in _FR for w in words)
+    fr = sum(w in _FR and w not in _EN and w not in _ES for w in words)
     es += 2 * len(re.findall(r"[¿¡ñ]", sample.lower()))
+    fr += 2 * len(re.findall(r"[çœàèêëîïôùû]", sample.lower()))
 
     # A few Japanese terms inside another language should not change its language.
-    latin_score = en + es
+    latin_score = en + es + fr
+    if arabic >= 2 and arabic > latin_score * 2:
+        return "ar"
+    if devanagari >= 2 and devanagari > latin_score * 2:
+        return "hi"
     if hangul >= 2 and hangul >= kana and hangul > latin_score * 2:
         return "ko"
     if kana >= 2 and kana + han * 0.5 > max(4, latin_score * 1.5):
         return "ja"
     if kana and not words:
         return "ja"
-    if en == 0 and es == 0:
-        if kana or (han and not words):
+    if en == 0 and es == 0 and fr == 0:
+        if kana or (han and (not words or han >= 2)):
             return "ja"
+        if words:
+            return "en"
         return None
-    if es > en:
+    if es > en and es >= fr:
         return "es"
-    if en > es:
+    if fr > en and fr > es:
+        return "fr"
+    if en > es and en >= fr:
+        return "en"
+    if words:
         return "en"
     return None
 

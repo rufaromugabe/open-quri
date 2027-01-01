@@ -49,6 +49,8 @@ export interface RecordingPlayerProps {
   playbackRate: number
   /** 現在表示すべきスライドページ（1 始まり）。null はスライドなし区間で元動画をそのまま見せる */
   activeSlidePage: number | null
+  /** Optional initial start position on the source timeline (?t=). */
+  initialStart?: number | null
   /** Optional moment range on the source timeline (?t=&end=). */
   highlightRange?: MomentRange | null
   onClearHighlightRange?: () => void
@@ -172,6 +174,7 @@ export function RecordingPlayer({
   captionMode,
   playbackRate,
   activeSlidePage,
+  initialStart: initialStartProp = null,
   highlightRange = null,
   onClearHighlightRange,
   onTimeChange,
@@ -226,6 +229,7 @@ export function RecordingPlayer({
   const presentedRef = useRef(false)
   const resumeAfterHoldRef = useRef(false)
   const seekTargetRef = useRef<number | null>(null)
+  const reappliedSeekRef = useRef<number | null>(null)
   const captureStageRef = useRef<() => void>(() => undefined)
   const [, setFailedPdfUrl] = useState<string | null>(null)
   const [pipFailed, setPipFailed] = useState(false)
@@ -322,12 +326,17 @@ export function RecordingPlayer({
       const video = videoRef.current
       beginHold()
       seekTargetRef.current = target
+      reappliedSeekRef.current = null
       if (video && !mediaError) {
         if (retryRef.current) retryRef.current.time = target
-        try {
-          video.currentTime = target
-        } catch {
-          // jsdom やメタデータ未読込時は状態更新のみ行う
+        const alreadyAtTarget =
+          video.readyState >= 1 && Math.abs(video.currentTime - target) < 0.25
+        if (!alreadyAtTarget) {
+          try {
+            video.currentTime = target
+          } catch {
+            // jsdom やメタデータ未読込時は状態更新のみ行う
+          }
         }
       }
       onTimeChange(target)
@@ -400,11 +409,26 @@ export function RecordingPlayer({
       }
       return
     }
+    const effectiveDuration =
+      Number.isFinite(video.duration) && video.duration > 0 ? video.duration : recording.duration
     const pending = pendingRestoreRef.current
     if (pending) {
       pendingRestoreRef.current = null
-      video.currentTime = clampSeekTime(pending.time, recording.duration)
+      video.currentTime = clampSeekTime(pending.time, effectiveDuration)
       if (pending.resume) void video.play().catch(() => undefined)
+      return
+    }
+    const pendingSeek = seekTargetRef.current
+    if (pendingSeek !== null) {
+      const target = clampSeekTime(pendingSeek, effectiveDuration)
+      seekTargetRef.current = target
+      if (Math.abs(video.currentTime - target) >= 0.25) {
+        try {
+          video.currentTime = target
+        } catch {
+          // The hold check will retry once seeking is possible.
+        }
+      }
     }
   }
 
@@ -414,7 +438,11 @@ export function RecordingPlayer({
     if (!video || !videoUrl || mediaError) return
     const playlist = hlsPlaylistFor(videoUrl)
     const initialStart =
-      pendingRestoreRef.current?.time ?? seekTargetRef.current ?? lastPlaybackRef.current.time ?? 0
+      pendingRestoreRef.current?.time ??
+      seekTargetRef.current ??
+      (initialStartProp !== null && initialStartProp > 0 ? initialStartProp : null) ??
+      lastPlaybackRef.current.time ??
+      0
     let cancelled = false
     let generation = 0
     let hls: import('hls.js').default | null = null
@@ -447,7 +475,7 @@ export function RecordingPlayer({
           return
         }
         if (session.mode === 'native') {
-          setSource(nativeHlsSrc(playlist, time))
+          setSource(nativeHlsSrc(playlist, retryRef.current?.time ?? seekTargetRef.current ?? time))
           return
         }
         void (async () => {
@@ -478,7 +506,7 @@ export function RecordingPlayer({
             return
           }
           if (stale()) return
-          const latestTime = retryRef.current?.time ?? time
+          const latestTime = retryRef.current?.time ?? seekTargetRef.current ?? time
           const engine = chooseHlsEngine({
             mseSupported: Hls.isSupported(),
             nativeHls: video.canPlayType('application/vnd.apple.mpegurl') !== '',
@@ -955,6 +983,23 @@ export function RecordingPlayer({
       const atTarget = target === null || Math.abs(v.currentTime - target) < 0.75
       const retry = retryRef.current
       if (retry && (!retry.metadata || v.error)) return
+      if (
+        !atTarget &&
+        target !== null &&
+        v.readyState >= 1 &&
+        !v.seeking &&
+        reappliedSeekRef.current !== target
+      ) {
+        reappliedSeekRef.current = target
+        const effectiveDuration =
+          Number.isFinite(v.duration) && v.duration > 0 ? v.duration : recording.duration
+        try {
+          v.currentTime = clampSeekTime(target, effectiveDuration)
+        } catch {
+          // Keep waiting until seeking succeeds.
+        }
+        return
+      }
       if (v.readyState >= 2 && !v.seeking && atTarget && slideSettled) release()
       if (retry) completeVideoRetry(v)
     }

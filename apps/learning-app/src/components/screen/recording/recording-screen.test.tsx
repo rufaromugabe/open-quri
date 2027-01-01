@@ -171,4 +171,67 @@ describe('RecordingScreen', () => {
     expect(screen.getByTestId('stage-range-highlight')).toBeInTheDocument()
     expect(container.querySelectorAll('[data-in-range="true"]').length).toBeGreaterThanOrEqual(2)
   })
+
+  it('loads at the requested start time and releases hold when metadata arrives after an early seek', async () => {
+    const base = buildDemoRecording('ai-basics', 'lecture-01')
+    const demo = {
+      ...base,
+      slides: undefined,
+      slideTimeline: [],
+      lines: base.lines.map((l) => ({ ...l, slidePage: null })),
+    }
+    const targetStart = demo.lines[2].start
+    const targetEnd = demo.lines[3].end
+
+    renderWithProviders(
+      <RecordingScreen
+        lectureTitle="Lecture 1: Multimodal RAG"
+        recording={demo}
+        selectedLocale="en"
+        captionMode="selected"
+        playbackRate={1}
+        searchQuery=""
+        startAt={targetStart}
+        endAt={targetEnd}
+        startAtKey={`${targetStart}|${targetEnd}`}
+        onBack={vi.fn()}
+        onCaptionModeChange={vi.fn()}
+        onPlaybackRateChange={vi.fn()}
+        onSearchQueryChange={vi.fn()}
+      />
+    )
+
+    const video = screen.getByTestId('stage-video') as HTMLVideoElement
+    // Native HLS receives the #t= fragment directly from initialStart.
+    await waitFor(() => expect(video.src).toContain(`#t=${targetStart.toFixed(3)}`))
+
+    // Simulate a seek arriving while readyState is still 0, then metadata loading at t=0.
+    let currentTimeValue = 0
+    let readyStateValue = 0
+    Object.defineProperty(video, 'readyState', {
+      get: () => readyStateValue,
+      configurable: true,
+    })
+    Object.defineProperty(video, 'duration', {
+      value: demo.duration,
+      configurable: true,
+    })
+    Object.defineProperty(video, 'currentTime', {
+      get: () => currentTimeValue,
+      set: (v: number) => {
+        // Browsers ignore currentTime assignment before HAVE_METADATA.
+        if (readyStateValue >= 1) currentTimeValue = v
+      },
+      configurable: true,
+    })
+
+    // Metadata arrives with currentTime still at 0; player must seek to targetStart and release hold.
+    readyStateValue = 4
+    fireEvent.loadedMetadata(video)
+
+    await waitFor(() =>
+      expect(screen.getByTestId('stage-hold')).toHaveAttribute('data-held', 'false')
+    )
+    expect(Math.abs(currentTimeValue - targetStart)).toBeLessThan(0.5)
+  })
 })

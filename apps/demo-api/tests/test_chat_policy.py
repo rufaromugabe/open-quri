@@ -61,8 +61,14 @@ async def test_exhausted_search_budget_returns_final_answer(parallel: int, stubb
     ("question", "expected"),
     [
         ("Where does the lecturer talk about the next session?", "en"),
+        ("  awards", "en"),
+        ("final project grading", "en"),
         ("次の授業では何を説明しますか？", "ja"),
+        ("EDAについて", "ja"),
         ("¿Qué dice el profesor sobre la siguiente clase?", "es"),
+        ("Comment soumettre le devoir ?", "fr"),
+        ("ما هي الجوائز للطلاب؟", "ar"),
+        ("पुरस्कार क्या हैं?", "hi"),
         ("What does the term 「架空の用語」 mean?", "en"),
         ("12345", None),
     ],
@@ -112,7 +118,8 @@ async def test_both_models_receive_the_question_language(
 
 
 @pytest.mark.asyncio
-async def test_wrong_language_answer_is_corrected_by_backup() -> None:
+@pytest.mark.parametrize("question", ["What is the invented topic?", "  awards"])
+async def test_wrong_language_answer_is_corrected_by_backup(question: str) -> None:
     async def main(messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[str]:  # noqa: ARG001
         yield "架空の話題は木を育てることについて説明しています。"
 
@@ -127,7 +134,7 @@ async def test_wrong_language_answer_is_corrected_by_backup() -> None:
         backup=backup_model,
     )
     engine = PydanticAIChatEngine(model=model)
-    events = [e async for e in engine.stream_response("What is the invented topic?", ())]
+    events = [e async for e in engine.stream_response(question, ())]
     assert "".join(e.content for e in events if isinstance(e, TextDelta)) == (
         "The invented topic is about growing trees."
     )

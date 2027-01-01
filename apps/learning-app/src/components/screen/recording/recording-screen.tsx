@@ -56,7 +56,9 @@ export function RecordingScreen({
 }: RecordingScreenProps) {
   const t = useTranslation()
   const playerRef = useRef<RecordingPlayerHandle>(null)
-  const [currentTime, setCurrentTime] = useState(0)
+  const [currentTime, setCurrentTime] = useState(() =>
+    startAt !== null && startAt !== undefined && startAt > 0 ? startAt : 0
+  )
   const [momentRange, setMomentRange] = useState<MomentRange | null>(
     startAt !== null && endAt !== null && endAt > startAt ? { start: startAt, end: endAt } : null
   )
@@ -123,8 +125,9 @@ export function RecordingScreen({
       const video = document.querySelector<HTMLVideoElement>('[data-testid="stage-video"]')
       const trackDuration =
         video && Number.isFinite(video.duration) && video.duration > 0 ? video.duration : null
-      // Wait briefly for metadata so the time can be mapped onto the track being played.
-      if (trackDuration === null && tries++ < 50) {
+      // Wait briefly for metadata so the time can be mapped onto the track being played
+      // and seeking before HAVE_METADATA is not silently dropped by MSE/hls.js.
+      if ((trackDuration === null || !video || video.readyState < 1) && tries++ < 50) {
         appliedMomentRef.current = null
         timer = window.setTimeout(apply, 100)
         return
@@ -199,6 +202,7 @@ export function RecordingScreen({
             captionMode={captionMode}
             playbackRate={playbackRate}
             activeSlidePage={stageSlidePage}
+            initialStart={startAt}
             highlightRange={momentRange}
             onClearHighlightRange={() => setMomentRange(null)}
             onTimeChange={setCurrentTime}
