@@ -280,8 +280,10 @@ export function RecordingPlayer({
   // Segment decks use only the selected slide language, with no fallback.
   const segmentDocuments = activeSegment?.documents ?? null
   const slideDocuments = segmentDocuments ?? recording.slides?.documents ?? {}
-  // Slides follow the audio language only. A missing deck never falls back to another language.
-  const slideRef = slideDocuments[selectedLocale] ?? null
+  // Slides follow the audio language only, and the source language uses the original video slides
+  // directly with no translated overlay.
+  const slideRef =
+    selectedLocale === recording.sourceLocale ? null : (slideDocuments[selectedLocale] ?? null)
   const pdfUrl = useResolvedPdfUrl(slideRef)
   // A failed slide load is retried; it must not hide a painted slide or the hold.
   const pdfUsable = pdfUrl !== null
@@ -292,15 +294,14 @@ export function RecordingPlayer({
     Math.max(1920, Math.round(stageSize.width * Math.min(window.devicePixelRatio || 1, 3)))
   )
 
-  const slideOnScreen = activeSlidePage !== null
+  const slideOnScreen = activeSlidePage !== null && pdfUsable
   const slidePainted =
     slideOnScreen &&
-    pdfUsable &&
     paintedSlide !== null &&
     paintedSlide.url === pdfUrl &&
     paintedSlide.page === activeSlidePage
-  // Keep the last painted slide on the canvas; the hold layer covers any mismatch.
-  const slideVisible = paintedSlide !== null && pdfUsable && slideOnScreen
+  // Keep the last painted slide for this language on the canvas; the hold layer covers page changes.
+  const slideVisible = slideOnScreen && paintedSlide !== null && paintedSlide.url === pdfUrl
   // A slide that has not loaded keeps the last complete picture covered.
   const slideSettled = !slideOnScreen || slidePainted
 

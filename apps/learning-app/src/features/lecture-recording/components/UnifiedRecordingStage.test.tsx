@@ -128,6 +128,7 @@ describe('Unified recording stage', () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
       fillRect: vi.fn(),
       drawImage: vi.fn(),
+      setTransform: vi.fn(),
       fillStyle: '',
       imageSmoothingEnabled: true,
       imageSmoothingQuality: 'high',
@@ -503,5 +504,50 @@ describe('Unified recording stage', () => {
     expect(play).not.toHaveBeenCalled()
     await releaseHold()
     expect(play).toHaveBeenCalled()
+  })
+
+  it('hides the translated slide overlay and switches audio and transcript live when changing to sourceLocale (ja)', async () => {
+    const recording = buildDemoRecording('ai-basics', 'lecture-01')
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const wrap = (locale: string) => (
+      <QueryClientProvider client={qc}>
+        <ApiProvider value={{ api: createQueryClient(api), client: api }}>
+          <RecordingScreen
+            lectureTitle="Lecture 1"
+            recording={recording}
+            selectedLocale={locale}
+            captionMode="selected"
+            playbackRate={1}
+            searchQuery=""
+            onBack={vi.fn()}
+            onCaptionModeChange={vi.fn()}
+            onPlaybackRateChange={vi.fn()}
+            onSearchQueryChange={vi.fn()}
+          />
+        </ApiProvider>
+      </QueryClientProvider>
+    )
+
+    const { rerender } = render(wrap('en'))
+    expect(screen.getByTestId('stage-slide-canvas')).toHaveAttribute('data-visible', 'true')
+    await waitFor(() =>
+      expect((screen.getByTestId('stage-video') as HTMLVideoElement).src).toContain('/hls/en.m3u8')
+    )
+    await releaseHold()
+    expect(screen.getByRole('region', { name: 'Transcript' })).toHaveTextContent(
+      recording.lines[0].text.en
+    )
+
+    // Switch display language to ja (sourceLocale) without reloading.
+    rerender(wrap('ja'))
+    expect(screen.getByTestId('stage-slide-canvas')).toHaveAttribute('data-visible', 'false')
+    await waitFor(() =>
+      expect((screen.getByTestId('stage-video') as HTMLVideoElement).src).toContain('/hls/ja.m3u8')
+    )
+    await releaseHold()
+    expect(screen.getByTestId('stage-slide-canvas')).toHaveAttribute('data-visible', 'false')
+    expect(screen.getByRole('region', { name: 'Transcript' })).toHaveTextContent(
+      recording.lines[0].text.ja
+    )
   })
 })
