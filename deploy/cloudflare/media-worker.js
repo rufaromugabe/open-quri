@@ -52,11 +52,12 @@ function deny(request, status, reason) {
   return new Response(reason + "\n", { status, headers: h });
 }
 
+
 // Parse a single byte range. Returns null (no/ignored range), "bad", or [start, end].
 function parseRange(header, size) {
   if (!header) return null;
   const m = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
-  if (!m) return null; // multi-range or unknown unit: serve whole object
+  if (!m) return null;
   let [, a, b] = m;
   if (a === "" && b === "") return null;
   let start, end;
@@ -73,44 +74,22 @@ function parseRange(header, size) {
   return [start, end];
 }
 
-function sliceStream(body, start, end) {
-  const reader = body.getReader();
-  let pos = 0;
-  return new ReadableStream({
-    async pull(controller) {
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) { controller.close(); return; }
-        const chunkStart = pos;
-        const chunkEnd = pos + value.byteLength;
-        pos = chunkEnd;
-        if (chunkEnd <= start) continue;
-        const from = Math.max(0, start - chunkStart);
-        const to = Math.min(value.byteLength, end + 1 - chunkStart);
-        if (to > from) controller.enqueue(value.subarray(from, to));
-        if (chunkEnd > end) {
-          controller.close();
-          reader.cancel().catch(() => {});
-          return;
-        }
-        return;
-      }
-    },
-    cancel(reason) { return reader.cancel(reason); },
-  });
-}
-
-function baseHeaders(request, stored) {
+function objectHeaders(request, meta, etag) {
   const h = corsHeaders(request);
-  for (const name of ["Content-Type", "Cache-Control", "ETag", "Last-Modified"]) {
-    const v = stored.headers.get(name);
+  for (const name of ["Content-Type", "Cache-Control", "Last-Modified"]) {
+    const v = meta.get(name);
     if (v) h.set(name, v);
   }
+  if (etag) h.set("ETag", etag);
   if (!h.has("Content-Type")) h.set("Content-Type", "application/octet-stream");
   h.set("Accept-Ranges", "bytes");
   h.set("X-Robots-Tag", "noindex, nofollow");
   h.set("Access-Control-Expose-Headers", "Content-Length, Content-Range, Accept-Ranges, ETag, X-Edge-Cache");
   return h;
+}
+
+function defaultCacheControl(key) {
+  return key.endsWith(".m3u8") ? "public, max-age=3600" : "public, max-age=31536000, immutable";
 }
 
 export default {
@@ -142,49 +121,76 @@ export default {
 
     const key = course + "/" + lecture + "/" + rel;
     const cache = caches.default;
-    // Cache key ignores the signature and expiry so every viewer shares edge copies.
-    const cacheKey = new Request("https://media-cache.openquri.internal/" + key, { method: "GET" });
+    // Cache keys ignore the signature and expiry so every viewer shares edge copies.
+    const fullKey = new Request("https://media-cache.openquri.internal/" + key, { method: "GET" });
 
-    let full = await cache.match(cacheKey);
+    const head = await env.MEDIA.head(key);
+    if (!head) return deny(request, 404, "not found");
+    const size = head.size;
+    const meta = new Headers();
+    head.writeHttpMetadata(meta);
+    if (!meta.has("Cache-Control")) meta.set("Cache-Control", defaultCacheControl(key));
+    const etag = head.httpEtag;
+
+    let rangeHeader = request.headers.get("Range");
+    const ifRange = request.headers.get("If-Range");
+    if (rangeHeader && ifRange && ifRange !== etag && ifRange !== etag.replace(/^W\//, "")) rangeHeader = null;
+    const range = parseRange(rangeHeader, size);
+
+    if (range === "bad") {
+      const h = objectHeaders(request, meta, etag);
+      h.set("Content-Range", "bytes */" + size);
+      return new Response(null, { status: 416, headers: h });
+    }
+
+    if (range) {
+      const [start, end] = range;
+      const length = end - start + 1;
+      // Each byte range is cached separately as a 200 body (the Cache API does not store 206).
+      // Ranges are read straight from R2, so the body is exactly the requested bytes.
+      const rangeKey = new Request("https://media-cache.openquri.internal/" + key + "?range=" + start + "-" + end, { method: "GET" });
+      let cacheState = "HIT";
+      let body = null;
+      const cached = request.method === "HEAD" ? await cache.match(rangeKey) : await cache.match(rangeKey);
+      if (cached) {
+        body = cached.body;
+      } else {
+        cacheState = "MISS";
+        const obj = await env.MEDIA.get(key, { range: { offset: start, length } });
+        if (!obj || !obj.body) return deny(request, 404, "not found");
+        const storeHeaders = new Headers();
+        storeHeaders.set("Content-Length", String(length));
+        storeHeaders.set("Cache-Control", meta.get("Cache-Control"));
+        const [toCache, toClient] = obj.body.tee();
+        ctx.waitUntil(cache.put(rangeKey, new Response(toCache, { status: 200, headers: storeHeaders })));
+        body = toClient;
+      }
+      const h = objectHeaders(request, meta, etag);
+      h.set("X-Edge-Cache", cacheState);
+      h.set("Content-Range", "bytes " + start + "-" + end + "/" + size);
+      h.set("Content-Length", String(length));
+      if (request.method === "HEAD") {
+        if (body) body.cancel().catch(() => {});
+        return new Response(null, { status: 206, headers: h });
+      }
+      return new Response(body, { status: 206, headers: h });
+    }
+
     let cacheState = "HIT";
+    let full = await cache.match(fullKey);
     if (!full) {
       cacheState = "MISS";
       const obj = await env.MEDIA.get(key);
       if (!obj) return deny(request, 404, "not found");
-      const headers = new Headers();
-      obj.writeHttpMetadata(headers);
-      headers.set("ETag", obj.httpEtag);
-      if (!headers.has("Cache-Control")) {
-        headers.set("Cache-Control", key.endsWith(".m3u8") ? "public, max-age=3600" : "public, max-age=31536000, immutable");
-      }
-      headers.set("Content-Length", String(obj.size));
-      full = new Response(obj.body, { status: 200, headers });
-      const [toCache, toClient] = full.body.tee();
-      ctx.waitUntil(cache.put(cacheKey, new Response(toCache, { status: 200, headers })));
+      const headers = new Headers(meta);
+      headers.set("ETag", etag);
+      headers.set("Content-Length", String(size));
+      const [toCache, toClient] = obj.body.tee();
+      ctx.waitUntil(cache.put(fullKey, new Response(toCache, { status: 200, headers })));
       full = new Response(toClient, { status: 200, headers });
     }
-
-    const size = parseInt(full.headers.get("Content-Length") || "-1", 10);
-    let rangeHeader = request.headers.get("Range");
-    const ifRange = request.headers.get("If-Range");
-    if (rangeHeader && ifRange && ifRange !== full.headers.get("ETag")) rangeHeader = null;
-    const range = size >= 0 ? parseRange(rangeHeader, size) : null;
-
-    const h = baseHeaders(request, full);
+    const h = objectHeaders(request, meta, etag);
     h.set("X-Edge-Cache", cacheState);
-    if (range === "bad") {
-      h.set("Content-Range", "bytes */" + size);
-      if (full.body) full.body.cancel().catch(() => {});
-      return new Response(null, { status: 416, headers: h });
-    }
-    if (range) {
-      const [start, end] = range;
-      h.set("Content-Range", "bytes " + start + "-" + end + "/" + size);
-      h.set("Content-Length", String(end - start + 1));
-      const body = request.method === "HEAD" ? null : sliceStream(full.body, start, end);
-      if (request.method === "HEAD" && full.body) full.body.cancel().catch(() => {});
-      return new Response(body, { status: 206, headers: h });
-    }
     h.set("Content-Length", String(size));
     if (request.method === "HEAD") {
       if (full.body) full.body.cancel().catch(() => {});
