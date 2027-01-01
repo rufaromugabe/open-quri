@@ -15,11 +15,12 @@ import re
 import sqlite3
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, replace
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from quri_chat_core.application.chat_engine_event import (
     ChatEngineEvent,
     TextDelta,
+    TokenUsage,
     ToolOutputAvailable,
 )
 from quri_chat_core.domain.entities.message import Message
@@ -517,57 +518,58 @@ class RecordingCitationEngine:
         history: tuple[Message, ...],
         resolved_scope: ResolvedScope | None = None,
     ) -> AsyncIterator[ChatEngineEvent]:
-        answer: list[str] = []
-        pending: list[SourceDocument] = []
-        held: list[SourceDocument] = []
-        tool_texts: list[str] = []
-        emitted: list[SourceDocument] = []
+        # Hold the answer until its citations are known, so recording moments can be
+        # placed inside the text. The demo buffers the whole answer before sending it.
+        events: list[ChatEngineEvent] = []
         async for event in self._inner.stream_response(  # type: ignore[attr-defined]
             message, history, resolved_scope
         ):
-            if isinstance(event, TextDelta):
-                answer.append(event.content)
-                yield event
-            elif isinstance(event, SourceDocument):
-                pending.append(event)
-            elif isinstance(event, ToolOutputAvailable):
+            events.append(event)
+
+        text = "".join(e.content for e in events if isinstance(e, TextDelta))
+        tool_texts: list[str] = []
+        docs: list[SourceDocument] = []
+        for event in events:
+            if isinstance(event, ToolOutputAvailable):
                 result = event.output.get("result")
                 if isinstance(result, str):
                     tool_texts.append(result)
-                yield event
-            else:
-                held.extend(pending)
-                pending = []
-                batch = self._finish(held, "".join(answer), message)
-                if answer_says_not_covered("".join(answer)):
-                    batch = [
-                        doc
-                        for doc in batch
-                        if not (
-                            doc.media_type == RECORDING_MEDIA_TYPE and doc.document_type == "link"
-                        )
-                    ]
-                for doc in batch:
-                    emitted.append(doc)
-                    yield doc
-                held = []
-                yield event
-        held.extend(pending)
-        finished = self._finish(held, "".join(answer), message)
-        text = "".join(answer)
-        has_recording = any(
-            doc.media_type == RECORDING_MEDIA_TYPE and doc.document_type == "link"
-            for doc in [*emitted, *finished]
-        )
-        if not has_recording and not emitted and not finished:
-            finished = self._recover(tool_texts, text, message, resolved_scope)
-        if answer_says_not_covered(text):
-            finished = [
-                doc
-                for doc in finished
-                if not (doc.media_type == RECORDING_MEDIA_TYPE and doc.document_type == "link")
-            ]
-        for doc in finished:
+            elif isinstance(event, SourceDocument):
+                docs.append(event)
+        citations = self._finish(docs, text, message)
+        not_covered = answer_says_not_covered(text)
+        if not_covered:
+            citations = [doc for doc in citations if not is_recording_moment(doc)]
+        has_recording = any(is_recording_moment(doc) for doc in citations)
+        if not has_recording and not citations:
+            citations = self._recover(tool_texts, text, message, resolved_scope)
+            if not_covered:
+                citations = [doc for doc in citations if not is_recording_moment(doc)]
+
+        chipped, placed = place_moment_chips(text, citations, message)
+        kept = [
+            doc
+            for i, doc in enumerate(citations)
+            if not (i in placed and is_recording_moment(doc))
+        ]
+
+        text_sent = False
+        for event in events:
+            if isinstance(event, TextDelta):
+                if not text_sent:
+                    text_sent = True
+                    if chipped:
+                        yield TextDelta(content=chipped)
+                continue
+            if isinstance(event, SourceDocument):
+                continue
+            if not text_sent and chipped and isinstance(event, TokenUsage):
+                text_sent = True
+                yield TextDelta(content=chipped)
+            yield event
+        if not text_sent and chipped:
+            yield TextDelta(content=chipped)
+        for doc in kept:
             yield doc
 
     def _finish(
@@ -708,3 +710,176 @@ class RecordingCitationEngine:
             )
         except sqlite3.DatabaseError:
             return doc
+
+
+
+MOMENT_FRAGMENT = "#quri-moment"
+
+_HEADING_RE = re.compile(r"^\s{0,3}#{1,6}\s")
+_FENCE_RE = re.compile(r"^\s*(?:\x60\x60\x60|~~~)")
+_SENTENCE_END_RE = re.compile(
+    r"[。！？!?]+[\"'”’)\]）』」]*|(?<!\d)\.(?:[\"'”’)\]）』」]*)(?=\s|$)|\.(?=[\"'”’)\]）』」]*$)"
+)
+_TRAILING_MARKUP_RE = re.compile(r"(?:\*\*|__|\*|_|~~|\x60)+$")
+_TIME_IN_URL_RE = re.compile(r"/recording\?t=(\d+(?:\.\d+)?)$")
+
+
+@dataclass(frozen=True)
+class AnswerUnit:
+    """A sentence or bullet in the answer, with the offset where a chip goes."""
+
+    start: int
+    end: int
+    insert_at: int
+    text: str
+
+
+def _unit(answer: str, start: int, end: int) -> AnswerUnit | None:
+    raw = answer[start:end]
+    stripped = raw.rstrip()
+    if not stripped.strip():
+        return None
+    end = start + len(stripped)
+    insert_at = end
+    trimmed = _TRAILING_MARKUP_RE.sub("", stripped)
+    if trimmed != stripped and trimmed.strip():
+        insert_at = start + len(trimmed)
+    text = answer[start:insert_at]
+    if len(_norm(text)) < 4:
+        return None
+    return AnswerUnit(start, end, insert_at, text)
+
+
+def split_answer_units(answer: str) -> list[AnswerUnit]:
+    """Split an answer into sentences (and single-sentence bullets) for chip placement."""
+    units: list[AnswerUnit] = []
+    offset = 0
+    in_fence = False
+    for line in answer.splitlines(keepends=True):
+        line_start = offset
+        offset += len(line)
+        content = line.rstrip("\r\n")
+        if _FENCE_RE.match(content):
+            in_fence = not in_fence
+            continue
+        if in_fence or not content.strip() or _HEADING_RE.match(content):
+            continue
+        pos = 0
+        pieces: list[tuple[int, int]] = []
+        for match in _SENTENCE_END_RE.finditer(content):
+            pieces.append((pos, match.end()))
+            pos = match.end()
+        if pos < len(content):
+            pieces.append((pos, len(content)))
+        for piece_start, piece_end in pieces:
+            unit = _unit(answer, line_start + piece_start, line_start + piece_end)
+            if unit is not None:
+                units.append(unit)
+    return units
+
+
+def is_recording_moment(doc: SourceDocument) -> bool:
+    return (
+        doc.media_type == RECORDING_MEDIA_TYPE
+        and doc.document_type == "link"
+        and _TIME_IN_URL_RE.search(doc.source_uri or "") is not None
+    )
+
+
+def _moment_seconds(doc: SourceDocument) -> float:
+    match = _TIME_IN_URL_RE.search(doc.source_uri or "")
+    return float(match.group(1)) if match else -1.0
+
+
+def _moment_marker(doc: SourceDocument) -> str:
+    parsed = urlsplit(doc.source_uri)
+    path = parsed.path + (f"?{parsed.query}" if parsed.query else "")
+    label = format_timestamp(_moment_seconds(doc))
+    return f" [{label}]({path}{MOMENT_FRAGMENT})"
+
+
+def _placement_features(text: str) -> set[str]:
+    """Topic features for placing chips, with file names written the way speech does."""
+    text = re.sub(r"\b([a-z]+)\s+dot\s+([a-z]{1,5})\b", r"\1.\2", text, flags=re.I)
+    feats = _content_features(text)
+    for name in re.findall(r"[a-z0-9_]+\.[a-z]{1,5}\b", text.lower()):
+        feats.add(name)
+        feats.add(name.replace(".", ""))
+    return feats
+
+def _unit_score(unit: AnswerUnit, doc: SourceDocument, question: str) -> float:
+    line_feats = _placement_features(doc.excerpt)
+    unit_feats = _placement_features(unit.text)
+    if not line_feats or not unit_feats:
+        return 0.0
+    shared = line_feats & unit_feats
+    if len(shared) < 2:
+        return 0.0
+    score = len(shared) / math.sqrt(len(line_feats))
+    # Words the question itself uses say less about which sentence a line supports.
+    question_feats = _content_features(question)
+    score += 0.5 * len(shared - question_feats) / math.sqrt(len(line_feats))
+    spans = [span.rsplit('/', 1)[-1] for span in emphasized_spans(unit.text)]
+    for span in spans:
+        match, _ = _span_match(
+            TranscriptLine(0, 0.0, 0.0, {"excerpt": doc.excerpt}),
+            [span],
+        )
+        if match >= 0.6:
+            score += 0.6
+            break
+    return score
+
+
+def place_moment_chips(
+    answer: str, citations: list[SourceDocument], question: str
+) -> tuple[str, set[int]]:
+    """Insert a time chip after the sentence each recording citation best supports.
+
+    Returns the answer with chips and the indexes of citations that were placed.
+    Times come only from the server-chosen citation links.
+    """
+    moments = [(i, doc) for i, doc in enumerate(citations) if is_recording_moment(doc)]
+    if not moments or not answer.strip() or answer_says_not_covered(answer):
+        return answer, set()
+    units = split_answer_units(answer)
+    if not units:
+        return answer, set()
+
+    seen_times: set[tuple[str, float]] = set()
+    unique: list[tuple[int, SourceDocument]] = []
+    for i, doc in moments:
+        key = (urlsplit(doc.source_uri).path, _moment_seconds(doc))
+        if key in seen_times:
+            continue
+        seen_times.add(key)
+        unique.append((i, doc))
+    candidates: list[tuple[float, int, int]] = []
+    for i, doc in unique:
+        for u, unit in enumerate(units):
+            score = _unit_score(unit, doc, question)
+            if score >= 0.45:
+                candidates.append((score, i, u))
+    candidates.sort(key=lambda item: (-item[0], item[1], item[2]))
+
+    placed: dict[int, int] = {}
+    used_units: set[int] = set()
+    done_citations: set[int] = set()
+    for _score, i, u in candidates:
+        if i in done_citations or u in used_units:
+            continue
+        placed[u] = i
+        used_units.add(u)
+        done_citations.add(i)
+
+    if not placed:
+        return answer, set()
+    insertions = sorted(
+        ((units[u].insert_at, _moment_marker(citations[i])) for u, i in placed.items()),
+        key=lambda item: item[0],
+        reverse=True,
+    )
+    result = answer
+    for at, marker in insertions:
+        result = result[:at] + marker + result[at:]
+    return result, set(placed.values())

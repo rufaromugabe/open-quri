@@ -445,5 +445,6 @@
   "recording_volume": "Volume",
   "recording_seek": "Position de lecture",
   "recording_fullscreen": "Plein écran",
-  "recording_exit_fullscreen": "Quitter le plein écran"
+  "recording_exit_fullscreen": "Quitter le plein écran",
+  "recording_moment_chip_label": "Lire l'enregistrement à partir de {time}"
 }

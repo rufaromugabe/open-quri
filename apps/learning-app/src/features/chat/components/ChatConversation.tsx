@@ -16,6 +16,7 @@ import { ChatMarkdown } from '@/components/ui/chat-markdown'
 import { ChatMessage } from '@/components/ui/chat-message'
 import { ChatMessageActions, ChatMessageAction } from '@/components/ui/chat-message-actions'
 import { CitationSources, type CitationSourceItem } from '@/components/ui/citation-sources'
+import { citationsOutsideAnswer, stripMomentChips } from '@/lib/recording-moment-chip'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import {
@@ -342,7 +343,7 @@ function CopyButton({ content }: { content: string }) {
   const [copied, markCopied] = useCopiedFlag()
 
   const handleCopy = useCallback(async () => {
-    await navigator.clipboard.writeText(content)
+    await navigator.clipboard.writeText(stripMomentChips(content))
     markCopied()
   }, [content, markCopied])
 
@@ -740,7 +741,11 @@ export function ChatConversation({
                             <ChatMarkdown dataImagesOnly>{msg.content}</ChatMarkdown>
                             {msg.citations && msg.citations.length > 0 && (
                               <CitationSources
-                                sources={msg.citations}
+                                sources={citationsOutsideAnswer(
+                                  msg.content,
+                                  msg.citations,
+                                  window.location.origin
+                                )}
                                 onSourceClick={onCitationClick}
                               />
                             )}

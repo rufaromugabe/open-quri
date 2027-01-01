@@ -459,5 +459,6 @@
   "recording_volume": "音量",
   "recording_seek": "再生位置",
   "recording_fullscreen": "全画面表示",
-  "recording_exit_fullscreen": "全画面表示を終了"
+  "recording_exit_fullscreen": "全画面表示を終了",
+  "recording_moment_chip_label": "録画を{time}から再生"
 }

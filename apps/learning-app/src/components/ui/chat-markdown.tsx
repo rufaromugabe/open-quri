@@ -19,6 +19,8 @@ import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
 import rehypeKatex from 'rehype-katex'
 import { CodeBlock } from './code-block'
+import { RecordingMomentChip } from './recording-moment-chip'
+import { momentChipFromLink } from '@/lib/recording-moment-chip'
 
 /** 読み込みに失敗してから読み込み直すまでの時間。回答が流れている間に、届いた文字ごとに読み込み直さない。 */
 const FIGURE_RELOAD_DELAY_MS = 10_000
@@ -173,6 +175,14 @@ function InlineCodeRenderer({
 function LinkRenderer(props: MarkdownElementProps<'a'>) {
   const cleanProps = cleanMarkdownElementProps<'a'>(props)
   const { href, children, ...anchorProps } = cleanProps
+  const chip = momentChipFromLink(href, window.location.origin)
+  if (chip !== null) {
+    const label = Children.toArray(children)
+      .filter((c): c is string => typeof c === 'string')
+      .join('')
+      .trim()
+    return <RecordingMomentChip chip={chip} label={label} />
+  }
   return (
     <a href={href} {...anchorProps}>
       {children}

@@ -445,5 +445,6 @@
   "recording_volume": "Volumen",
   "recording_seek": "Buscar posición",
   "recording_fullscreen": "Pantalla completa",
-  "recording_exit_fullscreen": "Salir de pantalla completa"
+  "recording_exit_fullscreen": "Salir de pantalla completa",
+  "recording_moment_chip_label": "Reproducir la grabación desde {time}"
 }

@@ -445,5 +445,6 @@
   "recording_volume": "वॉल्यूम",
   "recording_seek": "चलाने की स्थिति",
   "recording_fullscreen": "फ़ुल स्क्रीन",
-  "recording_exit_fullscreen": "फ़ुल स्क्रीन से बाहर निकलें"
+  "recording_exit_fullscreen": "फ़ुल स्क्रीन से बाहर निकलें",
+  "recording_moment_chip_label": "{time} से रिकॉर्डिंग चलाएँ"
 }

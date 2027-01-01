@@ -12,6 +12,7 @@ import {
   mapSourceTimeToTrack,
 } from '@/features/lecture-recording'
 import { useTranslation } from '@/i18n/messages'
+import { RECORDING_SEEK_EVENT, type RecordingSeekDetail } from '@/lib/recording-moment-chip'
 
 import { getContentLocaleAttributes } from '@/lib/content-locale'
 
@@ -54,6 +55,34 @@ export function RecordingScreen({
   const [currentTime, setCurrentTime] = useState(0)
   const appliedMomentRef = useRef<string | null>(null)
 
+  // A time chip tapped while this recording is open seeks this player and plays it.
+  useEffect(() => {
+    const onSeek = (event: Event) => {
+      const detail = (event as CustomEvent<RecordingSeekDetail>).detail
+      if (!detail || detail.handled) return
+      if (detail.path !== window.location.pathname.replace(/\/+$/, '')) return
+      const player = playerRef.current
+      if (!player) return
+      detail.handled = true
+      const video = document.querySelector<HTMLVideoElement>('[data-testid="stage-video"]')
+      const trackDuration =
+        video && Number.isFinite(video.duration) && video.duration > 0 ? video.duration : null
+      player.seekTo(mapSourceTimeToTrack(detail.seconds, recording.duration, trackDuration))
+      if (video) {
+        void video.play().catch(() => {
+          // Playback can be refused by the browser; the play button stays available.
+        })
+        if (window.matchMedia('(max-width: 767px)').matches) {
+          video.closest<HTMLElement>('[data-testid="unified-recording-stage"]')?.scrollIntoView({
+            behavior: 'smooth',
+            block: 'start',
+          })
+        }
+      }
+    }
+    window.addEventListener(RECORDING_SEEK_EVENT, onSeek)
+    return () => window.removeEventListener(RECORDING_SEEK_EVENT, onSeek)
+  }, [recording.duration])
   useEffect(() => {
     if (startAt === null || startAt === undefined) return
     const key = `${startAtKey ?? ''}|${startAt}|${selectedLocale}`

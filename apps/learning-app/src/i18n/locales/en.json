@@ -459,5 +459,6 @@
   "recording_volume": "Volume",
   "recording_seek": "Seek",
   "recording_fullscreen": "Fullscreen",
-  "recording_exit_fullscreen": "Exit fullscreen"
+  "recording_exit_fullscreen": "Exit fullscreen",
+  "recording_moment_chip_label": "Play the recording from {time}"
 }
