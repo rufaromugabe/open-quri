@@ -15,7 +15,7 @@ import re
 import sqlite3
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, replace
-from urllib.parse import quote, urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 
 from quri_chat_core.application.chat_engine_event import (
     ChatEngineEvent,
@@ -29,11 +29,13 @@ from quri_chat_core.domain.value_objects.source_document import SourceDocument
 
 from src.infrastructure.recording_index import (
     RECORDING_URI_PREFIX,
-    format_timestamp,
+    format_time_range,
     recording_tables_exist,
 )
 
 RECORDING_MEDIA_TYPE = "video/mp4"
+MAX_MOMENT_RANGE_SECONDS = 90.0
+ADJACENT_GAP_SECONDS = 15.0
 
 _WORD_RE = re.compile(r"[a-z0-9][a-z0-9'\-]*")
 _CJK_RE = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]+")
@@ -273,18 +275,60 @@ def choose_line(
 def _parse_recording_uri(uri: str) -> tuple[str, str] | None:
     if not uri.startswith(RECORDING_URI_PREFIX):
         return None
-    parts = uri[len(RECORDING_URI_PREFIX) :].split("/")
+    base = uri[len(RECORDING_URI_PREFIX) :].split("?", 1)[0].split("#", 1)[0]
+    parts = base.split("/")
     if len(parts) != 2 or not all(parts):
         return None
     return parts[0], parts[1]
 
 
-def recording_link(base_url: str, course: str, lecture: str, seconds: float) -> str:
+def recording_link(
+    base_url: str,
+    course: str,
+    lecture: str,
+    seconds: float,
+    end_seconds: float | None = None,
+) -> str:
     base = base_url.rstrip("/")
-    return (
+    start = max(0.0, seconds)
+    url = (
         f"{base}/courses/{quote(course)}/lectures/{quote(lecture)}/recording"
-        f"?t={max(0.0, seconds):.2f}"
+        f"?t={start:.2f}"
     )
+    if end_seconds is not None and end_seconds > start:
+        capped_end = min(end_seconds, start + MAX_MOMENT_RANGE_SECONDS)
+        url += f"&end={capped_end:.2f}"
+    return url
+
+
+def choose_range(
+    lines: list[TranscriptLine],
+    anchor: TranscriptLine,
+    *,
+    answer: str,
+    question: str,
+    max_seconds: float = MAX_MOMENT_RANGE_SECONDS,
+) -> tuple[float, float]:
+    """Build a (start, end) range from anchor and adjacent supporting lines, capped at ~90 s."""
+    start = max(0.0, anchor.start)
+    end = max(anchor.end, start)
+    try:
+        idx = lines.index(anchor)
+    except ValueError:
+        return start, min(end, start + max_seconds)
+
+    query_feats = _content_features(answer) | _content_features(question)
+    for line in lines[idx + 1 :]:
+        if line.start - end > ADJACENT_GAP_SECONDS:
+            break
+        if line.end - start > max_seconds:
+            break
+        line_feats = _content_features(" ".join(line.texts.values()))
+        if line_feats & query_feats:
+            end = max(end, line.end)
+        else:
+            break
+    return start, min(end, start + max_seconds)
 
 
 def rewrite_recording_citation(
@@ -321,15 +365,20 @@ def rewrite_recording_citation(
     ).fetchone()
     if stored is None:
         return doc
+    start, end = choose_range(lines, line, answer=answer, question=question)
+    range_lines = [item for item in lines if item.start >= start - 0.05 and item.end <= end + 0.05]
+    if not range_lines:
+        range_lines = [line]
     label = str(row[1])
-    excerpt = " / ".join(dict.fromkeys(line.texts.values()))
+    excerpt = " / ".join(dict.fromkeys(t for item in range_lines for t in item.texts.values()))
+    end_arg = end if end > start else None
     return replace(
         doc,
-        title=f"{label}, {format_timestamp(line.start)}",
+        title=f"{label}, {format_time_range(start, end_arg)}",
         excerpt=excerpt,
         media_type=RECORDING_MEDIA_TYPE,
         document_type="link",
-        source_uri=recording_link(public_base_url, course, lecture, line.start),
+        source_uri=recording_link(public_base_url, course, lecture, start, end_arg),
         page_number=None,
     )
 
@@ -476,9 +525,8 @@ def _lines_for_citation(conn: sqlite3.Connection, doc: SourceDocument) -> list[T
     url = doc.source_uri or ""
     if "/recording?t=" not in url:
         return []
-    try:
-        seconds = float(url.rsplit("t=", 1)[1])
-    except ValueError:
+    start, _ = _moment_range(doc)
+    if start < 0:
         return []
     from urllib.parse import unquote
 
@@ -491,7 +539,7 @@ def _lines_for_citation(conn: sqlite3.Connection, doc: SourceDocument) -> list[T
         "JOIN recording_blocks b ON b.id = l.block_id "
         "JOIN recording_materials m ON m.id = b.material_id "
         "WHERE m.course_slug = ? AND m.lecture_slug = ? AND abs(l.start - ?) < 0.02 LIMIT 1",
-        (course, lecture, seconds),
+        (course, lecture, start),
     ).fetchone()
     if row is None:
         return []
@@ -588,7 +636,8 @@ class RecordingCitationEngine:
             drop = {id(doc) for doc in recording if doc not in supported}
             rewritten = [doc for doc in rewritten if id(doc) not in drop]
             recording = [doc for doc in recording if doc in supported]
-        return self._drop_lines_off_the_claim(rewritten, recording, answer)
+        rewritten = self._drop_lines_off_the_claim(rewritten, recording, answer)
+        return merge_adjacent_moments(rewritten)
 
     def _drop_lines_off_the_claim(
         self,
@@ -612,16 +661,15 @@ class RecordingCitationEngine:
         return line_states_claim(line, answer)
 
     def _cited_line(self, doc: SourceDocument) -> TranscriptLine | None:
-        url = doc.source_uri or ""
-        if "/recording?t=" not in url:
+        start, _ = _moment_range(doc)
+        if start < 0:
             return None
         try:
-            seconds = float(url.rsplit("t=", 1)[1])
             lines = _lines_for_citation(self._conn, doc)
-        except (ValueError, sqlite3.DatabaseError):
+        except sqlite3.DatabaseError:
             return None
         for line in lines:
-            if abs(line.start - seconds) < 0.05:
+            if abs(line.start - start) < 0.05:
                 return line
         return None
 
@@ -721,7 +769,7 @@ _SENTENCE_END_RE = re.compile(
     r"[。！？!?]+[\"'”’)\]）』」]*|(?<!\d)\.(?:[\"'”’)\]）』」]*)(?=\s|$)|\.(?=[\"'”’)\]）』」]*$)"
 )
 _TRAILING_MARKUP_RE = re.compile(r"(?:\*\*|__|\*|_|~~|\x60)+$")
-_TIME_IN_URL_RE = re.compile(r"/recording\?t=(\d+(?:\.\d+)?)$")
+_TIME_IN_URL_RE = re.compile(r"/recording\?t=(\d+(?:\.\d+)?)(?:&end=(\d+(?:\.\d+)?))?$")
 
 
 @dataclass(frozen=True)
@@ -786,16 +834,116 @@ def is_recording_moment(doc: SourceDocument) -> bool:
     )
 
 
+def _moment_range(doc: SourceDocument) -> tuple[float, float | None]:
+    url = doc.source_uri or ""
+    match = _TIME_IN_URL_RE.search(url)
+    if match is None:
+        return -1.0, None
+    start = float(match.group(1))
+    raw_end = match.group(2)
+    if raw_end is None:
+        qs = parse_qs(urlsplit(url).query)
+        raw_end = qs.get("end", [None])[0]
+    if raw_end is not None:
+        try:
+            end = float(raw_end)
+            if end > start:
+                return start, min(end, start + MAX_MOMENT_RANGE_SECONDS)
+        except ValueError:
+            pass
+    return start, None
+
+
 def _moment_seconds(doc: SourceDocument) -> float:
-    match = _TIME_IN_URL_RE.search(doc.source_uri or "")
-    return float(match.group(1)) if match else -1.0
+    return _moment_range(doc)[0]
 
 
 def _moment_marker(doc: SourceDocument) -> str:
     parsed = urlsplit(doc.source_uri)
     path = parsed.path + (f"?{parsed.query}" if parsed.query else "")
-    label = format_timestamp(_moment_seconds(doc))
+    start, end = _moment_range(doc)
+    label = format_time_range(start, end)
     return f" [{label}]({path}{MOMENT_FRAGMENT})"
+
+
+def _replace_title_time(title: str, start: float, end: float | None) -> str:
+    stamp = format_time_range(start, end)
+    head, sep, _ = title.rpartition(", ")
+    if sep:
+        return f"{head}, {stamp}"
+    return f"{title}, {stamp}"
+
+
+def _with_range(doc: SourceDocument, start: float, end: float | None) -> SourceDocument:
+    parsed = urlsplit(doc.source_uri or "")
+    base = f"{parsed.scheme}://{parsed.netloc}{parsed.path}" if parsed.scheme else parsed.path
+    query = f"t={start:.2f}"
+    if end is not None and end > start:
+        capped = min(end, start + MAX_MOMENT_RANGE_SECONDS)
+        query += f"&end={capped:.2f}"
+    else:
+        capped = None
+    return replace(
+        doc,
+        title=_replace_title_time(doc.title, start, capped),
+        source_uri=f"{base}?{query}",
+    )
+
+
+def merge_adjacent_moments(
+    citations: list[SourceDocument],
+    *,
+    max_seconds: float = MAX_MOMENT_RANGE_SECONDS,
+    max_gap_seconds: float = ADJACENT_GAP_SECONDS,
+) -> list[SourceDocument]:
+    """Merge adjacent or overlapping recording citations for the same lecture, capped at ~90 s."""
+    by_path: dict[str, list[tuple[int, SourceDocument, float, float]]] = {}
+    for idx, doc in enumerate(citations):
+        if not is_recording_moment(doc):
+            continue
+        start, end = _moment_range(doc)
+        if start < 0:
+            continue
+        path = urlsplit(doc.source_uri).path
+        by_path.setdefault(path, []).append((idx, doc, start, end if end is not None else start))
+
+    if not by_path:
+        return citations
+
+    replacements: dict[int, SourceDocument] = {}
+    dropped: set[int] = set()
+    for items in by_path.values():
+        items.sort(key=lambda item: (item[2], item[0]))
+        cur_idx, cur_doc, cur_start, cur_end = items[0]
+        cur_excerpts = [cur_doc.excerpt] if cur_doc.excerpt else []
+        merged_any = False
+
+        def _flush() -> None:
+            if not merged_any:
+                return
+            end_val = min(cur_end, cur_start + max_seconds)
+            merged_doc = _with_range(cur_doc, cur_start, end_val if end_val > cur_start else None)
+            combined_excerpt = " / ".join(dict.fromkeys(e for e in cur_excerpts if e))
+            replacements[cur_idx] = replace(merged_doc, excerpt=combined_excerpt)
+
+        for idx, doc, start, end in items[1:]:
+            candidate_end = max(cur_end, end)
+            if start <= cur_end + max_gap_seconds and candidate_end - cur_start <= max_seconds:
+                cur_end = candidate_end
+                if doc.excerpt:
+                    cur_excerpts.append(doc.excerpt)
+                dropped.add(idx)
+                merged_any = True
+            else:
+                _flush()
+                cur_idx, cur_doc, cur_start, cur_end = idx, doc, start, end
+                cur_excerpts = [doc.excerpt] if doc.excerpt else []
+                merged_any = False
+        _flush()
+
+    return [
+        replacements.get(i, doc) for i, doc in enumerate(citations) if i not in dropped
+    ]
 
 
 def _placement_features(text: str) -> set[str]:

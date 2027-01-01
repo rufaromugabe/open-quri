@@ -9,6 +9,7 @@ import {
   type LectureRecording,
   type RecordingPlayerHandle,
   type RecordingTranscriptLine,
+  type MomentRange,
   mapSourceTimeToTrack,
 } from '@/features/lecture-recording'
 import { useTranslation } from '@/i18n/messages'
@@ -30,6 +31,8 @@ export interface RecordingScreenProps {
   onSearchQueryChange: (query: string) => void
   /** Moment on the recording timeline to open at, from a link such as ?t=1692.84 */
   startAt?: number | null
+  /** Optional end of the moment range, from a link such as ?t=760&end=805 */
+  endAt?: number | null
   /** Changes whenever the link's time changes, so following another link seeks again */
   startAtKey?: string | null
 }
@@ -48,11 +51,15 @@ export function RecordingScreen({
   onPlaybackRateChange,
   onSearchQueryChange,
   startAt = null,
+  endAt = null,
   startAtKey = null,
 }: RecordingScreenProps) {
   const t = useTranslation()
   const playerRef = useRef<RecordingPlayerHandle>(null)
   const [currentTime, setCurrentTime] = useState(0)
+  const [momentRange, setMomentRange] = useState<MomentRange | null>(
+    startAt !== null && endAt !== null && endAt > startAt ? { start: startAt, end: endAt } : null
+  )
   const appliedMomentRef = useRef<string | null>(null)
 
   // A time chip tapped while this recording is open seeks this player and plays it.
@@ -64,15 +71,24 @@ export function RecordingScreen({
       const player = playerRef.current
       if (!player) return
       detail.handled = true
+      if (
+        detail.endSeconds != null &&
+        Number.isFinite(detail.endSeconds) &&
+        detail.endSeconds > detail.seconds
+      ) {
+        setMomentRange({ start: detail.seconds, end: detail.endSeconds })
+      } else {
+        setMomentRange(null)
+      }
       const video = document.querySelector<HTMLVideoElement>('[data-testid="stage-video"]')
       const trackDuration =
         video && Number.isFinite(video.duration) && video.duration > 0 ? video.duration : null
       player.seekTo(mapSourceTimeToTrack(detail.seconds, recording.duration, trackDuration))
       if (video) {
-        void video.play().catch(() => {
+        void Promise.resolve(video.play()).catch(() => {
           // Playback can be refused by the browser; the play button stays available.
         })
-        if (window.matchMedia('(max-width: 767px)').matches) {
+        if (window.matchMedia?.('(max-width: 767px)').matches) {
           video.closest<HTMLElement>('[data-testid="unified-recording-stage"]')?.scrollIntoView({
             behavior: 'smooth',
             block: 'start',
@@ -84,8 +100,16 @@ export function RecordingScreen({
     return () => window.removeEventListener(RECORDING_SEEK_EVENT, onSeek)
   }, [recording.duration])
   useEffect(() => {
-    if (startAt === null || startAt === undefined) return
-    const key = `${startAtKey ?? ''}|${startAt}|${selectedLocale}`
+    if (startAt === null || startAt === undefined) {
+      setMomentRange(null)
+      return
+    }
+    const nextRange =
+      endAt !== null && endAt !== undefined && endAt > startAt
+        ? { start: startAt, end: endAt }
+        : null
+    setMomentRange(nextRange)
+    const key = `${startAtKey ?? ''}|${startAt}|${endAt ?? ''}|${selectedLocale}`
     if (appliedMomentRef.current === key) return
     let tries = 0
     let timer = 0
@@ -112,7 +136,7 @@ export function RecordingScreen({
     }
     timer = window.setTimeout(apply, 0)
     return () => window.clearTimeout(timer)
-  }, [startAt, startAtKey, selectedLocale, recording.duration])
+  }, [startAt, endAt, startAtKey, selectedLocale, recording.duration])
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -175,6 +199,8 @@ export function RecordingScreen({
             captionMode={captionMode}
             playbackRate={playbackRate}
             activeSlidePage={stageSlidePage}
+            highlightRange={momentRange}
+            onClearHighlightRange={() => setMomentRange(null)}
             onTimeChange={setCurrentTime}
             onCaptionModeChange={onCaptionModeChange}
             onPlaybackRateChange={onPlaybackRateChange}
@@ -191,6 +217,7 @@ export function RecordingScreen({
               selectedLocale={selectedLocale}
               sourceLocale={recording.sourceLocale}
               currentTime={currentTime}
+              highlightRange={momentRange}
               searchQuery={searchQuery}
               onSearchQueryChange={onSearchQueryChange}
               onSeekToLine={handleSeekToLine}

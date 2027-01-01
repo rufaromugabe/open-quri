@@ -1,11 +1,11 @@
-// Decision used after a recording video reports a media error.
+// Decision used after a recording HLS stream reports a media error.
 export function videoRetryDecision(
   videoUrl: string,
   errorCode: number | null | undefined,
   httpStatus: number | null,
   attempt: number
 ): { action: 'unavailable' } | { action: 'retry'; delayMs: number } {
-  if (!videoUrl || httpStatus === 404) return { action: 'unavailable' }
+  if (!videoUrl || httpStatus === 404 || httpStatus === 410) return { action: 'unavailable' }
   // Retry aborted, network, decode and source errors unless the server confirms the recording is missing.
   switch (errorCode) {
     case 1:

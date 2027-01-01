@@ -7,32 +7,32 @@ export const seededDemoRecording: components['schemas']['LectureRecording'] = {
   duration: 40,
   media: {
     ja: {
-      videoUrl: '/demo-recording/original-ja.mp4',
+      videoUrl: '/demo-recording/hls/ja.m3u8',
       audioLabel: '日本語（オリジナル）',
       machineTranslated: false,
     },
     en: {
-      videoUrl: '/demo-recording/dubbed-en.mp4',
+      videoUrl: '/demo-recording/hls/en.m3u8',
       audioLabel: 'English (dubbed)',
       machineTranslated: true,
     },
     es: {
-      videoUrl: '/demo-recording/dubbed-es.mp4',
+      videoUrl: '/demo-recording/hls/es.m3u8',
       audioLabel: 'Español (doblado)',
       machineTranslated: true,
     },
     fr: {
-      videoUrl: '/demo-recording/dubbed-fr.mp4',
+      videoUrl: '/demo-recording/hls/fr.m3u8',
       audioLabel: 'Français (doublé)',
       machineTranslated: true,
     },
     ar: {
-      videoUrl: '/demo-recording/dubbed-ar.mp4',
+      videoUrl: '/demo-recording/hls/ar.m3u8',
       audioLabel: 'العربية (مدبلج)',
       machineTranslated: true,
     },
     hi: {
-      videoUrl: '/demo-recording/dubbed-hi.mp4',
+      videoUrl: '/demo-recording/hls/hi.m3u8',
       audioLabel: 'हिन्दी (डब किया गया)',
       machineTranslated: true,
     },

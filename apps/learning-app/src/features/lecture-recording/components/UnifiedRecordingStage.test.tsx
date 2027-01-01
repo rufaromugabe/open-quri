@@ -115,6 +115,16 @@ describe('Unified recording stage', () => {
   beforeEach(() => {
     useLocaleStore.setState({ locale: 'en' })
     rendered.length = 0
+    vi.spyOn(HTMLMediaElement.prototype, 'canPlayType').mockImplementation((type: string) =>
+      type === 'application/vnd.apple.mpegurl' ? 'maybe' : ''
+    )
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+      if (url.includes('.m3u8')) {
+        return new Response('#EXTM3U\n#EXT-X-VERSION:3\n', { status: 200 })
+      }
+      return new Response('', { status: 404 })
+    })
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
       fillRect: vi.fn(),
       drawImage: vi.fn(),

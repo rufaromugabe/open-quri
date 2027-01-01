@@ -446,6 +446,7 @@
   "recording_slide_page_chip": "Slide p.{page}",
   "recording_media_unavailable_title": "This recording isn't available right now",
   "recording_media_unavailable_description": "Please try again in a moment.",
+  "recording_media_hls_unsupported": "This browser can't play streaming video. Try a current version of Chrome, Edge, Firefox or Safari.",
   "recording_media_try_again": "Try again",
   "recording_simulated_timeline": "Scrub timeline (seconds)",
   "recording_not_found_title": "Recording not found",
@@ -460,5 +461,7 @@
   "recording_seek": "Seek",
   "recording_fullscreen": "Fullscreen",
   "recording_exit_fullscreen": "Exit fullscreen",
-  "recording_moment_chip_label": "Play the recording from {time}"
+  "recording_moment_chip_label": "Play the recording from {time}",
+  "recording_moment_range_chip_label": "Play the recording ({time})",
+  "recording_play_on": "Play on"
 }

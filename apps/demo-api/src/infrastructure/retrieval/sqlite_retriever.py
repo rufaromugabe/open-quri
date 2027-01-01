@@ -104,7 +104,9 @@ _RECORDING_COLUMNS = f"""
     1               AS visible,
     '{RECORDING_URI_PREFIX}' || m.course_slug || '/' || m.lecture_slug AS file_name,
     m.course_slug   AS course_slug,
-    m.lecture_slug  AS lecture_slug
+    m.lecture_slug  AS lecture_slug,
+    b.start         AS recording_start,
+    b.end           AS recording_end
 """
 
 # Recordings of lectures hidden by LECTURE_ALLOWLIST are hidden too: the allowlist turns
@@ -122,13 +124,29 @@ _BLOCK_COLUMNS = """
     m.visible       AS visible,
     m.file_name     AS file_name,
     m.course_slug   AS course_slug,
-    m.lecture_slug  AS lecture_slug
+    m.lecture_slug  AS lecture_slug,
+    NULL            AS recording_start,
+    NULL            AS recording_end
 """
 
 
 def _row_to_block(
     row: sqlite3.Row, *, retrieval_source: str, score: float, content: str | None = None
 ) -> RetrievedBlock:
+    source_uri = row["file_name"]
+    rec_start = row["recording_start"]
+    rec_end = row["recording_end"]
+    if (
+        isinstance(source_uri, str)
+        and source_uri.startswith(RECORDING_URI_PREFIX)
+        and rec_start is not None
+    ):
+        start = max(0.0, float(rec_start))
+        if rec_end is not None and float(rec_end) > start:
+            end = min(float(rec_end), start + 90.0)
+            source_uri = f"{source_uri}?t={start:.2f}&end={end:.2f}"
+        else:
+            source_uri = f"{source_uri}?t={start:.2f}"
     return RetrievedBlock(
         block_id=UUID(row["block_id"]),
         content=content if content is not None else row["content"],
@@ -136,7 +154,7 @@ def _row_to_block(
         title=row["title"],
         material_id=UUID(row["material_id"]),
         visible=bool(row["visible"]),
-        source_uri=row["file_name"],
+        source_uri=source_uri,
         score=score,
         page_number=row["page_number"],
         course_slug=row["course_slug"],

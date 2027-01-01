@@ -7,12 +7,14 @@ import type { RecordingTranscriptLine } from '../types'
 import { getLocaleNativeLabel, getLocaleTextDirection, resolveLineText } from '../lib/locale'
 import { activeLineIndex, revealScrollTop } from '../lib/transcript-sync'
 import { formatTime } from '../lib/playback'
+import { isLineInMomentRange, type MomentRange } from '../lib/recording-moment'
 
 export interface TranscriptPanelProps {
   lines: readonly RecordingTranscriptLine[]
   selectedLocale: string
   sourceLocale: string
   currentTime: number
+  highlightRange?: MomentRange | null
   searchQuery: string
   onSearchQueryChange: (query: string) => void
   onSeekToLine: (line: RecordingTranscriptLine) => void
@@ -25,6 +27,7 @@ export function TranscriptPanel({
   selectedLocale,
   sourceLocale,
   currentTime,
+  highlightRange = null,
   searchQuery,
   onSearchQueryChange,
   onSeekToLine,
@@ -114,8 +117,20 @@ export function TranscriptPanel({
             const resolved = resolveLineText(line, selectedLocale, sourceLocale)
             const sourceText = line.text[sourceLocale] ?? ''
             const isActive = line.idx === activeLineId
+            const isInRange = isLineInMomentRange(line, highlightRange)
             const showOriginalRow =
               isDifferentFromSource && sourceText.length > 0 && revealedIdx.has(line.idx)
+
+            let rowClassName = 'px-3 py-2.5 hover:bg-muted/40 transition-colors'
+            if (isActive && isInRange) {
+              rowClassName =
+                'bg-amber-100/75 dark:bg-amber-950/40 shadow-[inset_2px_0_0_0_rgb(245_158_11/0.75)] px-3 py-2.5 transition-colors'
+            } else if (isActive) {
+              rowClassName = 'bg-primary/10 px-3 py-2.5 transition-colors'
+            } else if (isInRange) {
+              rowClassName =
+                'bg-amber-50/85 dark:bg-amber-950/25 shadow-[inset_2px_0_0_0_rgb(245_158_11/0.55)] px-3 py-2.5 hover:bg-amber-50 dark:hover:bg-amber-950/35 transition-colors'
+            }
 
             return (
               <div
@@ -125,11 +140,8 @@ export function TranscriptPanel({
                   else rowRefs.current.delete(line.idx)
                 }}
                 data-active={isActive ? 'true' : 'false'}
-                className={
-                  isActive
-                    ? 'bg-primary/10 px-3 py-2.5 transition-colors'
-                    : 'px-3 py-2.5 hover:bg-muted/40 transition-colors'
-                }
+                data-in-range={isInRange ? 'true' : 'false'}
+                className={rowClassName}
               >
                 <div className="mb-1 flex flex-wrap items-center justify-between gap-1.5">
                   <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-muted-foreground">

@@ -76,7 +76,8 @@ async def test_get_recording_returns_locale_agnostic_bundle_and_serves_static(
         json.dumps(_sample_recording_payload(), ensure_ascii=False),
         encoding="utf-8",
     )
-    (lec_dir / "original-ja.mp4").write_bytes(b"fake-mp4-bytes")
+    (lec_dir / "hls").mkdir()
+    (lec_dir / "hls" / "ja.m3u8").write_text("#EXTM3U\n", encoding="utf-8")
 
     settings = AgentSettings(
         openai_api_key="test-key",
@@ -94,14 +95,17 @@ async def test_get_recording_returns_locale_agnostic_bundle_and_serves_static(
         assert body["sourceLocale"] == "ja"
         assert body["availableLocales"] == ["ja", "en", "es", "fr", "ar", "hi"]
         assert body["media"]["ja"]["videoUrl"] == (
-            "http://localhost:8001/static/recordings/ml-basics/nn/original-ja.mp4"
+            "http://localhost:8001/static/recordings/ml-basics/nn/hls/ja.m3u8"
         )
-        assert body["media"]["es"]["videoUrl"] == "/demo-recording/dubbed-es.mp4"
+        assert body["media"]["en"]["videoUrl"] == (
+            "http://localhost:8001/static/recordings/ml-basics/nn/hls/en.m3u8"
+        )
+        assert body["media"]["es"]["videoUrl"] == "/demo-recording/hls/es.m3u8"
         assert body["lines"][0]["text"]["ar"].startswith("اليوم")
 
-        static_res = await client.get("/static/recordings/ml-basics/nn/original-ja.mp4")
+        static_res = await client.get("/static/recordings/ml-basics/nn/hls/ja.m3u8")
         assert static_res.status_code == 200
-        assert static_res.content == b"fake-mp4-bytes"
+        assert static_res.text == "#EXTM3U\n"
 
 
 @pytest.mark.asyncio

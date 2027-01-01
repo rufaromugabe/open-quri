@@ -14,32 +14,32 @@ export function buildDemoRecording(courseSlug: string, lectureSlug: string): Lec
     duration: 96,
     media: {
       ja: {
-        videoUrl: '/demo-recording/original-ja.mp4',
+        videoUrl: '/demo-recording/hls/ja.m3u8',
         audioLabel: '日本語（オリジナル）',
         machineTranslated: false,
       },
       en: {
-        videoUrl: '/demo-recording/dubbed-en.mp4',
+        videoUrl: '/demo-recording/hls/en.m3u8',
         audioLabel: 'English (Dubbed)',
         machineTranslated: true,
       },
       es: {
-        videoUrl: '/demo-recording/dubbed-es.mp4',
+        videoUrl: '/demo-recording/hls/es.m3u8',
         audioLabel: 'Español (Doblaje)',
         machineTranslated: true,
       },
       fr: {
-        videoUrl: '/demo-recording/dubbed-fr.mp4',
+        videoUrl: '/demo-recording/hls/fr.m3u8',
         audioLabel: 'Français (Doublé)',
         machineTranslated: true,
       },
       ar: {
-        videoUrl: '/demo-recording/dubbed-ar.mp4',
+        videoUrl: '/demo-recording/hls/ar.m3u8',
         audioLabel: 'العربية (مدبلج)',
         machineTranslated: true,
       },
       hi: {
-        videoUrl: '/demo-recording/dubbed-hi.mp4',
+        videoUrl: '/demo-recording/hls/hi.m3u8',
         audioLabel: 'हिन्दी (डब किया गया)',
         machineTranslated: true,
       },

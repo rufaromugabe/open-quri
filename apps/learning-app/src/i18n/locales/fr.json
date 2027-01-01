@@ -432,6 +432,7 @@
   "recording_slide_page_chip": "Diapositive p.{page}",
   "recording_media_unavailable_title": "Cet enregistrement n’est pas disponible pour le moment",
   "recording_media_unavailable_description": "Veuillez réessayer dans un instant.",
+  "recording_media_hls_unsupported": "Ce navigateur ne peut pas lire les vidéos en streaming. Essayez une version récente de Chrome, Edge, Firefox ou Safari.",
   "recording_media_try_again": "Réessayer",
   "recording_simulated_timeline": "Parcourir la chronologie (secondes)",
   "recording_not_found_title": "Enregistrement introuvable",
@@ -446,5 +447,7 @@
   "recording_seek": "Position de lecture",
   "recording_fullscreen": "Plein écran",
   "recording_exit_fullscreen": "Quitter le plein écran",
-  "recording_moment_chip_label": "Lire l'enregistrement à partir de {time}"
+  "recording_moment_chip_label": "Lire l'enregistrement à partir de {time}",
+  "recording_moment_range_chip_label": "Lire l'enregistrement ({time})",
+  "recording_play_on": "Continuer la lecture"
 }

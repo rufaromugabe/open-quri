@@ -60,8 +60,8 @@ describe('lecture-recording locale helpers', () => {
 
   it('resolves media track with fallback to en then sourceLocale', () => {
     const media = {
-      ja: { videoUrl: '/ja.mp4', audioLabel: '日本語' },
-      en: { videoUrl: '/en.mp4', audioLabel: 'English', machineTranslated: true },
+      ja: { videoUrl: '/hls/ja.m3u8', audioLabel: '日本語' },
+      en: { videoUrl: '/hls/en.m3u8', audioLabel: 'English', machineTranslated: true },
     }
     expect(resolveMediaTrack(media, 'hi', 'ja')?.locale).toBe('en')
     expect(resolveMediaTrack({ ja: media.ja }, 'hi', 'ja')?.locale).toBe('ja')

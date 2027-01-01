@@ -96,6 +96,16 @@ def format_timestamp(seconds: float) -> str:
     return f"{minutes}:{secs:02d}"
 
 
+def format_time_range(start: float, end: float | None = None) -> str:
+    start_str = format_timestamp(start)
+    if end is None or end <= start + 0.5:
+        return start_str
+    end_str = format_timestamp(end)
+    if end_str == start_str:
+        return start_str
+    return f"{start_str}\u2013{end_str}"
+
+
 def lecture_label(lecture_slug: str, lecture_title: str | None) -> str:
     """Short name for citations, e.g. 'Lecture 1' or 'Unit 1-4'."""
     if lecture_title:

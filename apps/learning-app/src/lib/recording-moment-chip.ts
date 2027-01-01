@@ -10,19 +10,31 @@ export interface RecordingSeekDetail {
   /** In-app recording path, e.g. /courses/a/lectures/b/recording */
   path: string
   seconds: number
+  /** Optional range end on the source timeline, when the link carries &end=<seconds>. */
+  endSeconds?: number | null
   /** Set by the player that handled the seek. */
   handled: boolean
 }
 
 const CHIP_RE =
-  /[ \t]*\[(\d{1,2}:\d{2}(?::\d{2})?)\]\((\/courses\/[^/\s)]+\/lectures\/[^/\s)]+\/recording\?t=\d+(?:\.\d+)?)#quri-moment\)/g
+  /[ \t]*\[(\d{1,2}:\d{2}(?::\d{2})?(?:[–-]\d{1,2}:\d{2}(?::\d{2})?)?)\]\((\/courses\/[^/\s)]+\/lectures\/[^/\s)]+\/recording\?t=\d+(?:\.\d+)?(?:&end=\d+(?:\.\d+)?)?)#quri-moment\)/g
 
 export interface MomentChip {
   label: string
-  /** In-app path with ?t=<seconds> */
+  /** In-app path with ?t=<seconds> (and optional &end=<seconds>) */
   path: string
   recordingPath: string
   seconds: number
+  endSeconds: number | null
+}
+
+function parseQueryTimes(query: string | undefined): { seconds: number; endSeconds: number | null } {
+  const params = new URLSearchParams(query)
+  const seconds = Number(params.get('t'))
+  const rawEnd = params.get('end')
+  const endNum = rawEnd !== null ? Number(rawEnd) : NaN
+  const endSeconds = Number.isFinite(endNum) && endNum > seconds ? endNum : null
+  return { seconds, endSeconds }
 }
 
 /** A markdown link the server placed inside an answer, or null for any other link. */
@@ -32,27 +44,37 @@ export function momentChipFromLink(href: string | undefined, origin: string): Mo
   const path = recordingMomentPath(target, origin)
   if (path === null) return null
   const [recordingPath, query] = path.split('?')
+  const { seconds, endSeconds } = parseQueryTimes(query)
   return {
     label: '',
     path,
     recordingPath,
-    seconds: Number(new URLSearchParams(query).get('t')),
+    seconds,
+    endSeconds,
   }
 }
 
-/** Recording moments placed inside an answer, as recording path + seconds. */
+/** Recording moments placed inside an answer, as recording path + start (and optional end). */
 export function placedMoments(content: string): Set<string> {
   const placed = new Set<string>()
   for (const match of content.matchAll(CHIP_RE)) {
     const path = match[2]
     const [recordingPath, query] = path.split('?')
-    placed.add(momentKey(recordingPath, Number(new URLSearchParams(query).get('t'))))
+    const { seconds, endSeconds } = parseQueryTimes(query)
+    placed.add(momentKey(recordingPath, seconds, endSeconds))
   }
   return placed
 }
 
-export function momentKey(recordingPath: string, seconds: number): string {
-  return recordingPath + '|' + seconds.toFixed(2)
+export function momentKey(
+  recordingPath: string,
+  seconds: number,
+  endSeconds?: number | null
+): string {
+  const base = recordingPath + '|' + seconds.toFixed(2)
+  return endSeconds != null && Number.isFinite(endSeconds) && endSeconds > seconds
+    ? base + '|' + endSeconds.toFixed(2)
+    : base
 }
 
 /** The answer text without inline moment links, for copying. */
@@ -71,6 +93,7 @@ export function citationsOutsideAnswer<
     const path = recordingMomentPath(citation.externalUrl, origin)
     if (path === null) return true
     const [recordingPath, query] = path.split('?')
-    return !placed.has(momentKey(recordingPath, Number(new URLSearchParams(query).get('t'))))
+    const { seconds, endSeconds } = parseQueryTimes(query)
+    return !placed.has(momentKey(recordingPath, seconds, endSeconds))
   })
 }

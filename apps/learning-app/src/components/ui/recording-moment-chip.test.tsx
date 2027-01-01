@@ -49,7 +49,30 @@ describe('time chips inside an answer', () => {
     expect(listener).toHaveBeenCalledTimes(1)
     const detail = (listener.mock.calls[0][0] as CustomEvent<RecordingSeekDetail>).detail
     expect(detail.seconds).toBe(129)
+    expect(detail.endSeconds).toBeNull()
     expect(window.location.pathname).toBe('/courses/sample/lectures/lecture-01/recording')
     expect(screen.getByRole('link')).toBeInTheDocument()
+  })
+
+  it('dispatches both start and end when a range chip is clicked on the same page', async () => {
+    const rangeAnswer =
+      'Topic explained. [12:40\u201313:25](/courses/sample/lectures/lecture-01/recording?t=760.00&end=805.00#quri-moment)'
+    window.history.replaceState(null, '', '/courses/sample/lectures/lecture-01/recording')
+    const listener = vi.fn((event: Event) => {
+      ;(event as CustomEvent<RecordingSeekDetail>).detail.handled = true
+    })
+    window.addEventListener(RECORDING_SEEK_EVENT, listener)
+    const { container } = render(<ChatMarkdown>{rangeAnswer}</ChatMarkdown>)
+    const chip = container.querySelector('[data-slot="recording-moment-chip"]')
+    expect(chip?.textContent).toBe('12:40\u201313:25')
+    expect(chip?.getAttribute('href')).toBe(
+      '/courses/sample/lectures/lecture-01/recording?t=760.00&end=805.00'
+    )
+    await userEvent.click(chip!)
+    window.removeEventListener(RECORDING_SEEK_EVENT, listener)
+    expect(listener).toHaveBeenCalledTimes(1)
+    const detail = (listener.mock.calls[0][0] as CustomEvent<RecordingSeekDetail>).detail
+    expect(detail.seconds).toBe(760)
+    expect(detail.endSeconds).toBe(805)
   })
 })

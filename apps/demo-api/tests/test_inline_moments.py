@@ -99,3 +99,21 @@ def test_japanese_and_spanish_sentences_split_on_their_punctuation() -> None:
     assert len(units) == 2
     units = split_answer_units("El primer paso es identificar el problema. Luego se reúnen datos.")
     assert len(units) == 2
+
+
+def test_range_moment_renders_range_label_and_end_param() -> None:
+    doc = SourceDocument(
+        source_type="material",
+        media_type="video/mp4",
+        title="Sample lecture, 12:40\u201313:25",
+        excerpt="Write your results in answer dot md and push them to GitHub.",
+        material_id=uuid4(),
+        document_type="link",
+        source_uri=f"{BASE}/courses/sample/lectures/lecture-01/recording?t=760.00&end=805.00",
+    )
+    text, placed = place_moment_chips(ANSWER, [doc], "How do I submit homework?")
+    assert placed == {0}
+    assert (
+        "push them to GitHub. [12:40\u201313:25]"
+        "(/courses/sample/lectures/lecture-01/recording?t=760.00&end=805.00#quri-moment)"
+    ) in text

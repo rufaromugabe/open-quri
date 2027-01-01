@@ -432,6 +432,7 @@
   "recording_slide_page_chip": "स्लाइड पृ.{page}",
   "recording_media_unavailable_title": "यह रिकॉर्डिंग अभी उपलब्ध नहीं है",
   "recording_media_unavailable_description": "कृपया कुछ देर बाद फिर से कोशिश करें।",
+  "recording_media_hls_unsupported": "यह ब्राउज़र स्ट्रीमिंग वीडियो नहीं चला सकता। Chrome, Edge, Firefox या Safari का नवीनतम संस्करण आज़माएँ।",
   "recording_media_try_again": "फिर से कोशिश करें",
   "recording_simulated_timeline": "टाइमलाइन स्क्रब करें (सेकंड)",
   "recording_not_found_title": "रिकॉर्डिंग नहीं मिली",
@@ -446,5 +447,7 @@
   "recording_seek": "चलाने की स्थिति",
   "recording_fullscreen": "फ़ुल स्क्रीन",
   "recording_exit_fullscreen": "फ़ुल स्क्रीन से बाहर निकलें",
-  "recording_moment_chip_label": "{time} से रिकॉर्डिंग चलाएँ"
+  "recording_moment_chip_label": "{time} से रिकॉर्डिंग चलाएँ",
+  "recording_moment_range_chip_label": "रिकॉर्डिंग चलाएँ ({time})",
+  "recording_play_on": "आगे चलाएँ"
 }

@@ -17,6 +17,7 @@ import type { CaptionMode, LectureRecording } from '../types'
 import { resolveMediaTrack } from '../lib/locale'
 import { activeSlideSegment, captionForTime } from '../lib/transcript-sync'
 import { clampSeekTime, formatTime, PLAYBACK_RATES } from '../lib/playback'
+import { mapSourceTimeToTrack, type MomentRange } from '../lib/recording-moment'
 import { checkVideoStatus, videoRetryDecision } from '../lib/video-retry'
 import {
   chooseHlsEngine,
@@ -48,6 +49,9 @@ export interface RecordingPlayerProps {
   playbackRate: number
   /** 現在表示すべきスライドページ（1 始まり）。null はスライドなし区間で元動画をそのまま見せる */
   activeSlidePage: number | null
+  /** Optional moment range on the source timeline (?t=&end=). */
+  highlightRange?: MomentRange | null
+  onClearHighlightRange?: () => void
   onTimeChange: (time: number) => void
   onCaptionModeChange: (mode: CaptionMode) => void
   onPlaybackRateChange: (rate: number) => void
@@ -67,7 +71,7 @@ interface VideoRetry {
 interface PlaybackSession {
   video: HTMLVideoElement
   url: string
-  mode: 'unknown' | 'hlsjs' | 'native' | 'mp4'
+  mode: 'unknown' | 'hlsjs' | 'native'
   load: (time: number) => void
 }
 
@@ -168,6 +172,8 @@ export function RecordingPlayer({
   captionMode,
   playbackRate,
   activeSlidePage,
+  highlightRange = null,
+  onClearHighlightRange,
   onTimeChange,
   onCaptionModeChange,
   onPlaybackRateChange,
@@ -184,6 +190,7 @@ export function RecordingPlayer({
   const paintedRef = useRef<{ url: string; page: number; width: number } | null>(null)
 
   const [failedVideoUrl, setFailedVideoUrl] = useState<string | null>(null)
+  const [unsupportedVideoUrl, setUnsupportedVideoUrl] = useState<string | null>(null)
   const retryRef = useRef<VideoRetry | null>(null)
   const retryCountRef = useRef(0)
   const [retrying, setRetrying] = useState(false)
@@ -192,7 +199,7 @@ export function RecordingPlayer({
   const videoErrorRef = useRef<
     (
       video: HTMLVideoElement,
-      options?: { hls?: boolean; code?: number | null; fallback?: boolean }
+      options?: { hls?: boolean; code?: number | null; terminal?: boolean }
     ) => void
   >(() => undefined)
   const lastVideoFrameRef = useRef<HTMLCanvasElement | null>(null)
@@ -224,6 +231,8 @@ export function RecordingPlayer({
   const [pipFailed, setPipFailed] = useState(false)
   const [hoverPreview, setHoverPreview] = useState<{ x: number; time: number } | null>(null)
   const [scrubbing, setScrubbing] = useState(false)
+  const [rangePaused, setRangePaused] = useState(false)
+  const rangePausedRef = useRef(false)
 
   const resolvedMedia = resolveMediaTrack(recording.media, selectedLocale, recording.sourceLocale)
   const videoUrl = resolvedMedia?.track.videoUrl ?? ''
@@ -242,6 +251,25 @@ export function RecordingPlayer({
     mediaDuration && Number.isFinite(mediaDuration) && mediaDuration > 0
       ? mediaDuration
       : recording.duration
+
+  const mappedRange: MomentRange | null =
+    highlightRange && highlightRange.end > highlightRange.start
+      ? {
+          start: clampSeekTime(
+            mapSourceTimeToTrack(highlightRange.start, recording.duration, mediaDuration),
+            duration
+          ),
+          end: clampSeekTime(
+            mapSourceTimeToTrack(highlightRange.end, recording.duration, mediaDuration),
+            duration
+          ),
+        }
+      : null
+
+  useEffect(() => {
+    rangePausedRef.current = false
+    setRangePaused(false)
+  }, [highlightRange?.start, highlightRange?.end])
 
   const activeSegment =
     activeSlidePage === null ? null : activeSlideSegment(recording.slideTimeline, currentTime)
@@ -287,6 +315,10 @@ export function RecordingPlayer({
   const seekTo = useCallback(
     (time: number) => {
       const target = clampSeekTime(time, duration)
+      if (mappedRange && target < mappedRange.end - 0.1) {
+        rangePausedRef.current = false
+        setRangePaused(false)
+      }
       const video = videoRef.current
       beginHold()
       seekTargetRef.current = target
@@ -300,7 +332,7 @@ export function RecordingPlayer({
       }
       onTimeChange(target)
     },
-    [duration, mediaError, onTimeChange, beginHold]
+    [duration, mappedRange, mediaError, onTimeChange, beginHold]
   )
 
   useImperativeHandle(ref, () => ({ seekTo }), [seekTo])
@@ -314,14 +346,18 @@ export function RecordingPlayer({
   useEffect(() => {
     if (!mediaError || !simPlaying) return
     const id = window.setInterval(() => {
-      onTimeChange(
-        currentTime + 0.5 * playbackRate >= recording.duration
-          ? 0
-          : currentTime + 0.5 * playbackRate
-      )
+      const next = currentTime + 0.5 * playbackRate
+      if (mappedRange && !rangePausedRef.current && next >= mappedRange.end) {
+        rangePausedRef.current = true
+        setRangePaused(true)
+        setSimPlaying(false)
+        onTimeChange(mappedRange.end)
+        return
+      }
+      onTimeChange(next >= recording.duration ? 0 : next)
     }, 500)
     return () => window.clearInterval(id)
-  }, [mediaError, simPlaying, currentTime, playbackRate, recording.duration, onTimeChange])
+  }, [mediaError, simPlaying, currentTime, playbackRate, recording.duration, mappedRange, onTimeChange])
 
   const handleLoadedMetadata = () => {
     const video = videoRef.current
@@ -372,11 +408,11 @@ export function RecordingPlayer({
     }
   }
 
-  // Attach byte-range HLS when exported, with the MP4 as fallback only.
+  // Attach byte-range HLS.
   useEffect(() => {
     const video = videoRef.current
     if (!video || !videoUrl || mediaError) return
-    const playlist = hlsPlaylistFor(videoUrl, resolvedMedia?.locale ?? selectedLocale)
+    const playlist = hlsPlaylistFor(videoUrl)
     const initialStart =
       pendingRestoreRef.current?.time ?? seekTargetRef.current ?? lastPlaybackRef.current.time ?? 0
     let cancelled = false
@@ -401,13 +437,13 @@ export function RecordingPlayer({
     const session: PlaybackSession = {
       video,
       url: videoUrl,
-      mode: playlist ? 'unknown' : 'mp4',
+      mode: 'unknown',
       load: (time) => {
         destroy()
         const current = generation
         const stale = () => cancelled || current !== generation
-        if (session.mode === 'mp4' || !playlist) {
-          setSource(videoUrl)
+        if (!playlist) {
+          setFailedVideoUrl(videoUrl)
           return
         }
         if (session.mode === 'native') {
@@ -420,14 +456,11 @@ export function RecordingPlayer({
             const found = await lookupPlaylist(playlist, controller.signal)
             if (stale()) return
             if (found === 'missing') {
-              session.mode = 'mp4'
-              setSource(videoUrl)
+              setFailedVideoUrl(videoUrl)
               return
             }
             if (found === 'retry') {
-              // The MP4 remains available when the initial playlist lookup fails.
-              session.mode = 'mp4'
-              setSource(videoUrl)
+              videoErrorRef.current(video, { hls: true, code: 2 })
               return
             }
           }
@@ -447,7 +480,6 @@ export function RecordingPlayer({
           if (stale()) return
           const latestTime = retryRef.current?.time ?? time
           const engine = chooseHlsEngine({
-            playlistAvailable: true,
             mseSupported: Hls.isSupported(),
             nativeHls: video.canPlayType('application/vnd.apple.mpegurl') !== '',
           })
@@ -472,7 +504,7 @@ export function RecordingPlayer({
               videoErrorRef.current(video, {
                 hls: true,
                 code: data.type === 'networkError' ? 2 : 3,
-                fallback: action === 'fallback',
+                terminal: action === 'unavailable',
               })
             })
             instance.loadSource(playlist)
@@ -484,14 +516,8 @@ export function RecordingPlayer({
             setSource(nativeHlsSrc(playlist, latestTime))
             return
           }
-          session.mode = 'mp4'
-          if (latestTime > 0.2 && !pendingRestoreRef.current) {
-            pendingRestoreRef.current = {
-              time: latestTime,
-              resume: lastPlaybackRef.current.playing,
-            }
-          }
-          setSource(videoUrl)
+          setUnsupportedVideoUrl(videoUrl)
+          setFailedVideoUrl(videoUrl)
         })()
       },
     }
@@ -595,30 +621,30 @@ export function RecordingPlayer({
     const session = playbackSessionRef.current
     if (session && session.video === video && session.url === videoUrl) session.load(retry.time)
     else {
-      video.setAttribute('src', retry.url)
-      video.load()
+      const retryPlaylist = hlsPlaylistFor(retry.url)
+      if (retryPlaylist) {
+        video.setAttribute('src', retryPlaylist)
+        video.load()
+      } else {
+        setFailedVideoUrl(videoUrl)
+      }
     }
   }
 
   const handleVideoError = (
     video: HTMLVideoElement,
-    options?: { hls?: boolean; code?: number | null; fallback?: boolean }
+    options?: { hls?: boolean; code?: number | null; terminal?: boolean }
   ) => {
     const error = video.error
     const session = playbackSessionRef.current
     const active = session && session.video === video ? session : null
-    let fallback = options?.fallback ?? false
+    let terminal = options?.terminal ?? false
     if (!options?.hls && active?.mode === 'native') {
       // A decode failure, or an unsupported source, means native HLS cannot play it.
-      fallback = error?.code === 3 || (error?.code === 4 && retryCountRef.current > 0)
+      terminal = error?.code === 3 || (error?.code === 4 && retryCountRef.current > 0)
     }
     const previous = retryRef.current
-    if (previous && previous.url === videoUrl && previous.phase === 'waiting') {
-      if (fallback && active) active.mode = 'mp4'
-      return
-    }
-    if (fallback && active) active.mode = 'mp4'
-    const useHls = Boolean(active && active.mode !== 'mp4')
+    if (previous && previous.url === videoUrl && previous.phase === 'waiting') return
     const errorCode = options?.hls ? options.code : error?.code
     const same = previous?.url === videoUrl ? previous : null
     const pending = pendingRestoreRef.current
@@ -675,25 +701,25 @@ export function RecordingPlayer({
       setFailedVideoUrl(videoUrl)
     }
 
-    const initial = videoRetryDecision(videoUrl, errorCode, null, retryCountRef.current)
+    const initial = terminal
+      ? ({ action: 'unavailable' } as const)
+      : videoRetryDecision(videoUrl, errorCode, null, retryCountRef.current)
     if (initial.action === 'unavailable') {
       showUnavailable()
       return
     }
     retry.timer = window.setTimeout(() => retryNowRef.current(), initial.delayMs)
-    void checkVideoStatus(
-      useHls
-        ? (hlsPlaylistFor(videoUrl, resolvedMedia?.locale ?? selectedLocale) ?? videoUrl)
-        : videoUrl,
-      retry.abort?.signal
-    ).then((status) => {
+    const playlist = hlsPlaylistFor(videoUrl)
+    if (!playlist) {
+      showUnavailable()
+      return
+    }
+    void checkVideoStatus(playlist, retry.abort?.signal).then((status) => {
       if (retryRef.current !== retry) return
-      if (useHls) {
-        // A missing HLS resource only makes HLS unusable; keep the MP4 fallback.
-        if ((status === 404 || status === 410) && active) active.mode = 'mp4'
-        return
-      }
-      if (videoRetryDecision(videoUrl, errorCode, status, 0).action === 'unavailable') {
+      if (
+        status === 410 ||
+        videoRetryDecision(videoUrl, errorCode, status, 0).action === 'unavailable'
+      ) {
         showUnavailable()
       }
     })
@@ -725,6 +751,7 @@ export function RecordingPlayer({
     setSimPlaying(false)
     heldRef.current = true
     setHeld(true)
+    setUnsupportedVideoUrl(null)
     setFailedVideoUrl(null)
   }
 
@@ -1039,7 +1066,7 @@ export function RecordingPlayer({
 
   // ---- controls auto-hide ----
   const playing = mediaError ? simPlaying : isPlaying
-  const keepControls = !playing || controlsHovered || controlsFocused || scrubbing
+  const keepControls = !playing || controlsHovered || controlsFocused || scrubbing || rangePaused
 
   const scheduleHide = useCallback(() => {
     if (hideTimerRef.current !== null) window.clearTimeout(hideTimerRef.current)
@@ -1070,7 +1097,32 @@ export function RecordingPlayer({
   const showControls = controlsVisible || keepControls
 
   // ---- playback actions ----
+  const handlePlayOn = useCallback(() => {
+    rangePausedRef.current = false
+    setRangePaused(false)
+    onClearHighlightRange?.()
+    if (mediaError) {
+      setSimPlaying(true)
+      setPulse({ id: Date.now(), playing: true })
+      return
+    }
+    const video = videoRef.current
+    if (!video) return
+    if (heldRef.current) {
+      resumeAfterHoldRef.current = true
+      setIsPlaying(true)
+      setPulse({ id: Date.now(), playing: true })
+      return
+    }
+    void Promise.resolve(video.play()).catch(() => undefined)
+    setPulse({ id: Date.now(), playing: true })
+  }, [mediaError, onClearHighlightRange])
+
   const togglePlay = useCallback(() => {
+    if (rangePausedRef.current) {
+      handlePlayOn()
+      return
+    }
     if (mediaError) {
       setSimPlaying((p) => !p)
       setPulse({ id: Date.now(), playing: !simPlaying })
@@ -1103,7 +1155,7 @@ export function RecordingPlayer({
       video.pause()
       setPulse({ id: Date.now(), playing: false })
     }
-  }, [mediaError, simPlaying, isPlaying])
+  }, [mediaError, simPlaying, isPlaying, handlePlayOn])
 
   const toggleMute = useCallback(() => {
     const video = videoRef.current
@@ -1205,6 +1257,13 @@ export function RecordingPlayer({
   }
 
   const progress = duration > 0 ? Math.min(1, Math.max(0, currentTime / duration)) : 0
+  const rangeBar =
+    mappedRange && duration > 0 && mappedRange.end > mappedRange.start
+      ? {
+          leftPercent: (mappedRange.start / duration) * 100,
+          widthPercent: Math.max(0.5, ((mappedRange.end - mappedRange.start) / duration) * 100),
+        }
+      : null
   const cueTicks = duration
     ? recording.slideTimeline
         .map((seg) => seg.start)
@@ -1324,6 +1383,21 @@ export function RecordingPlayer({
               Math.abs(e.currentTarget.currentTime - target) > 0.75
             )
               return
+            if (
+              mappedRange &&
+              !e.currentTarget.paused &&
+              !rangePausedRef.current &&
+              e.currentTarget.currentTime >= mappedRange.end
+            ) {
+              rangePausedRef.current = true
+              setRangePaused(true)
+              e.currentTarget.pause()
+              lastPlaybackRef.current.playing = false
+              lastPlaybackRef.current.time = mappedRange.end
+              setIsPlaying(false)
+              onTimeChange(mappedRange.end)
+              return
+            }
             lastPlaybackRef.current.time = e.currentTarget.currentTime
             onTimeChange(e.currentTarget.currentTime)
           }}
@@ -1365,7 +1439,11 @@ export function RecordingPlayer({
         <div className="absolute inset-0 z-[45] flex flex-col items-center justify-center gap-2 bg-neutral-900 p-5 text-center text-white/80">
           <p className="text-sm font-medium">{t('recording_media_unavailable_title')}</p>
           <p className="max-w-md text-xs text-white/60">
-            {t('recording_media_unavailable_description')}
+            {t(
+              unsupportedVideoUrl === videoUrl && videoUrl
+                ? 'recording_media_hls_unsupported'
+                : 'recording_media_unavailable_description'
+            )}
           </p>
           <Button
             type="button"
@@ -1464,6 +1542,24 @@ export function RecordingPlayer({
         </div>
       )}
 
+      {/* 範囲の終端で自動一時停止したときの「続けて再生」ボタン */}
+      {rangePaused && mappedRange && (
+        <div
+          className="absolute bottom-14 end-3 z-[55]"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <button
+            type="button"
+            data-testid="recording-play-on"
+            onClick={handlePlayOn}
+            className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border border-neutral-200 bg-white/95 px-3 text-xs font-medium text-neutral-900 shadow-sm backdrop-blur-sm transition-colors hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Play className="size-3.5 fill-current" aria-hidden="true" />
+            <span>{t('recording_play_on')}</span>
+          </button>
+        </div>
+      )}
+
       {/* Layer 5: コントロールバー */}
       <div
         ref={controlsRef}
@@ -1520,6 +1616,16 @@ export function RecordingPlayer({
               className="absolute inset-y-0 left-0 rounded-full bg-red-600"
               style={{ width: `${progress * 100}%` }}
             />
+            {rangeBar && (
+              <div
+                data-testid="stage-range-highlight"
+                className="pointer-events-none absolute inset-y-0 rounded-full bg-amber-200/70"
+                style={{
+                  left: `${rangeBar.leftPercent}%`,
+                  width: `${rangeBar.widthPercent}%`,
+                }}
+              />
+            )}
             {cueTicks.map((ratio, i) => (
               <span
                 key={`${ratio}-${i}`}

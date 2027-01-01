@@ -446,6 +446,7 @@
   "recording_slide_page_chip": "الشريحة ص.{page}",
   "recording_media_unavailable_title": "هذا التسجيل غير متاح في الوقت الحالي",
   "recording_media_unavailable_description": "يُرجى المحاولة مرة أخرى بعد قليل.",
+  "recording_media_hls_unsupported": "لا يمكن لهذا المتصفح تشغيل الفيديو المتدفق. جرّب إصدارًا حديثًا من Chrome أو Edge أو Firefox أو Safari.",
   "recording_media_try_again": "حاول مرة أخرى",
   "recording_simulated_timeline": "التحكم في الخط الزمني (بالثواني)",
   "recording_not_found_title": "التسجيل غير موجود",
@@ -460,5 +461,7 @@
   "recording_seek": "موضع التشغيل",
   "recording_fullscreen": "ملء الشاشة",
   "recording_exit_fullscreen": "إنهاء ملء الشاشة",
-  "recording_moment_chip_label": "تشغيل التسجيل من {time}"
+  "recording_moment_chip_label": "تشغيل التسجيل من {time}",
+  "recording_moment_range_chip_label": "تشغيل التسجيل ({time})",
+  "recording_play_on": "مواصلة التشغيل"
 }

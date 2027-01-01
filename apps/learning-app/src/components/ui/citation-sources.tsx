@@ -4,6 +4,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { cn } from '@/lib/utils'
 import { useTranslation } from '@/i18n/messages'
 import { recordingMomentPath } from '@/lib/recording-moment-link'
+import { RECORDING_SEEK_EVENT, type RecordingSeekDetail } from '@/lib/recording-moment-chip'
 
 /** 引用元1件のデータ */
 export interface CitationSourceItem {
@@ -95,9 +96,38 @@ function CitationSourceCard({
   const recordingPath =
     isLink && externalUrl != null ? recordingMomentPath(externalUrl, window.location.origin) : null
   if (recordingPath != null) {
-    // A moment in a lecture recording: open it in the app, in Quri's display language.
+    // A moment in a lecture recording: seek same-page player or open in the app.
+    const handleRecordingClick = (event: React.MouseEvent<HTMLAnchorElement>) => {
+      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+        return
+      }
+      const [basePath, query] = recordingPath.split('?')
+      const here = window.location.pathname.replace(/\/+$/, '')
+      if (here === basePath.replace(/\/+$/, '')) {
+        event.preventDefault()
+        const params = new URLSearchParams(query)
+        const seconds = Number(params.get('t'))
+        const rawEnd = params.get('end')
+        const endNum = rawEnd !== null ? Number(rawEnd) : NaN
+        const detail: RecordingSeekDetail = {
+          path: basePath.replace(/\/+$/, ''),
+          seconds,
+          endSeconds: Number.isFinite(endNum) && endNum > seconds ? endNum : null,
+          handled: false,
+        }
+        window.dispatchEvent(new CustomEvent(RECORDING_SEEK_EVENT, { detail }))
+        if (detail.handled) return
+        window.history.pushState(null, '', recordingPath)
+        window.dispatchEvent(new PopStateEvent('popstate'))
+      }
+    }
     return (
-      <a href={recordingPath} data-slot="citation-source-card" className={cardClassName}>
+      <a
+        href={recordingPath}
+        onClick={handleRecordingClick}
+        data-slot="citation-source-card"
+        className={cardClassName}
+      >
         <PlayCircle className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
         <span className="truncate">{title}</span>
       </a>

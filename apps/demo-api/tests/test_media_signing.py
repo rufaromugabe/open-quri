@@ -33,7 +33,7 @@ def _settings(**extra: object) -> SimpleNamespace:
 
 
 def test_signed_url_puts_signature_in_path() -> None:
-    local = "https://quri.example/static/recordings/aie-2026/lecture-01/dubbed-en.mp4"
+    local = "https://quri.example/static/recordings/aie-2026/lecture-01/hls/en.m3u8"
     url = signed_media_url(
         local,
         settings=_settings(),
@@ -43,7 +43,7 @@ def test_signed_url_puts_signature_in_path() -> None:
     )
     expires = 1_000_000 + 43200
     sig = sign_lecture(SECRET, expires, "aie-2026", "lecture-01")
-    assert url == f"https://media.example.test/s/{expires}/{sig}/aie-2026/lecture-01/dubbed-en.mp4"
+    assert url == f"https://media.example.test/s/{expires}/{sig}/aie-2026/lecture-01/hls/en.m3u8"
     assert "?" not in url
     assert "=" not in sig and "+" not in sig and "/" not in sig
 
@@ -57,7 +57,7 @@ def test_signed_url_puts_signature_in_path() -> None:
     ],
 )
 def test_switch_off_or_missing_config_keeps_local_url(extra: dict) -> None:
-    local = "https://quri.example/static/recordings/c/l/original-ja.mp4"
+    local = "https://quri.example/static/recordings/c/l/hls/ja.m3u8"
     assert (
         signed_media_url(local, settings=_settings(**extra), course_slug="c", lecture_slug="l")
         == local
@@ -67,9 +67,9 @@ def test_switch_off_or_missing_config_keeps_local_url(extra: dict) -> None:
 def test_external_and_other_paths_are_not_rewritten() -> None:
     assert (
         signed_media_url(
-            "/demo-recording/dubbed-es.mp4", settings=_settings(), course_slug="c", lecture_slug="l"
+            "/demo-recording/hls/es.m3u8", settings=_settings(), course_slug="c", lecture_slug="l"
         )
-        == "/demo-recording/dubbed-es.mp4"
+        == "/demo-recording/hls/es.m3u8"
     )
 
 
@@ -128,14 +128,14 @@ async def test_recording_endpoint_signs_videos_only_when_r2_enabled(
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         body = (await client.get("/v1/courses/ml-basics/lectures/nn/recording")).json()
     before = int(time.time())
-    for locale, name in (("ja", "original-ja.mp4"), ("en", "dubbed-en.mp4")):
+    for locale in ("ja", "en"):
         url = body["media"][locale]["videoUrl"]
         parts = url.split("/")
         assert parts[:3] == ["https:", "", "media.example.test"] and parts[3] == "s"
         expires, sig = int(parts[4]), parts[5]
         assert before + 43200 <= expires <= int(time.time()) + 43200
         assert sig == sign_lecture(SECRET, expires, "ml-basics", "nn")
-        assert parts[6:] == ["ml-basics", "nn", name]
+        assert parts[6:] == ["ml-basics", "nn", "hls", f"{locale}.m3u8"]
     # Slides stay on the local server.
     assert body["slides"]["documents"]["ja"].startswith("http://localhost:8001/static/recordings/")
 
@@ -145,5 +145,5 @@ async def test_recording_endpoint_signs_videos_only_when_r2_enabled(
         body = (await client.get("/v1/courses/ml-basics/lectures/nn/recording")).json()
     assert (
         body["media"]["ja"]["videoUrl"]
-        == "http://localhost:8001/static/recordings/ml-basics/nn/original-ja.mp4"
+        == "http://localhost:8001/static/recordings/ml-basics/nn/hls/ja.m3u8"
     )

@@ -9,11 +9,14 @@ from quri_chat_core.domain.value_objects.source_document import SourceDocument
 from src.infrastructure.index_db import EmbeddingModel, create_index_schema
 from src.infrastructure.recording_citations import (
     choose_line,
+    choose_range,
+    merge_adjacent_moments,
     passage_lines,
     rewrite_recording_citation,
 )
 from src.infrastructure.recording_index import (
     Line,
+    format_time_range,
     format_timestamp,
     group_passages,
     sync_recording_index,
@@ -131,6 +134,7 @@ async def test_recording_passages_are_searchable_and_replace_untimed_transcript(
     assert "Lecture 1" in titles
     assert "第一回 音声書き起こし" not in titles
     rec_hit = next(h for h in hits if h.source_uri.startswith("recording://"))
+    assert "?t=" in rec_hit.source_uri and "&end=" in rec_hit.source_uri
     stored = passage_lines(conn, str(rec_hit.block_id))
     assert stored and all(line.end >= line.start for line in stored)
 
@@ -168,13 +172,65 @@ async def test_citation_points_at_the_supporting_line_not_the_passage_start(
         public_base_url="https://example.test",
     )
     assert cited.document_type == "link"
-    assert cited.title == "Lecture 1, 0:25"
+    assert cited.title == "Lecture 1, 0:25\u20130:35"
     assert (
         cited.source_uri
-        == "https://example.test/courses/astro/lectures/lecture-01/recording?t=25.00"
+        == "https://example.test/courses/astro/lectures/lecture-01/recording?t=25.00&end=35.00"
     )
     assert float(block["start"]) != 25.0
 
     lines = passage_lines(conn, block["id"])
     chosen = choose_line(lines, answer="unrelated", question="zzz")
     assert chosen is not None and chosen.start in {line.start for line in lines}
+    assert format_time_range(760.0, 805.0) == "12:40\u201313:25"
+    assert format_time_range(760.0, None) == "12:40"
+
+
+def test_choose_range_merges_adjacent_supporting_lines_and_caps_at_90s() -> None:
+    from src.infrastructure.recording_citations import TranscriptLine
+
+    lines = [
+        TranscriptLine(0, 100.0, 130.0, {"en": "Jupiter is the largest planet."}),
+        TranscriptLine(1, 130.0, 165.0, {"en": "Jupiter has a big red storm."}),
+        TranscriptLine(2, 165.0, 210.0, {"en": "Jupiter also has many moons."}),
+    ]
+    start, end = choose_range(
+        lines,
+        lines[0],
+        answer="Jupiter is the largest planet with a big red storm and many moons.",
+        question="Tell me about Jupiter.",
+    )
+    assert start == 100.0
+    assert end == 165.0
+    assert end - start <= 90.0
+
+
+def test_merge_adjacent_moments_combines_nearby_ranges_within_90s_cap() -> None:
+    from uuid import uuid4
+
+    def _doc(start: float, end: float, excerpt: str) -> SourceDocument:
+        return SourceDocument(
+            source_type="material",
+            media_type="video/mp4",
+            title=f"Lecture 1, {format_time_range(start, end)}",
+            excerpt=excerpt,
+            material_id=uuid4(),
+            document_type="link",
+            source_uri=(
+                f"https://example.test/courses/astro/lectures/lecture-01/recording"
+                f"?t={start:.2f}&end={end:.2f}"
+            ),
+        )
+
+    merged = merge_adjacent_moments(
+        [
+            _doc(760.0, 790.0, "First part."),
+            _doc(795.0, 805.0, "Second part."),
+            _doc(810.0, 880.0, "Too far past 90s cap."),
+        ]
+    )
+    assert len(merged) == 2
+    assert merged[0].title == "Lecture 1, 12:40\u201313:25"
+    assert merged[0].source_uri.endswith("?t=760.00&end=805.00")
+    assert "First part." in merged[0].excerpt and "Second part." in merged[0].excerpt
+    assert merged[1].source_uri.endswith("?t=810.00&end=880.00")

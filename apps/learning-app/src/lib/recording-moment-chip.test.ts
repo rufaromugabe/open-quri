@@ -55,4 +55,40 @@ describe('recording moment chips', () => {
     ])
     expect(citationsOutsideAnswer('No chips here.', citations, origin)).toHaveLength(3)
   })
+
+  it('parses, strips, and deduplicates range moment chips (?t=&end=)', () => {
+    const placed = momentChipFromLink(
+      '/courses/sample/lectures/lecture-01/recording?t=760.00&end=805.00#quri-moment',
+      origin
+    )
+    expect(placed).toEqual({
+      label: '',
+      path: '/courses/sample/lectures/lecture-01/recording?t=760.00&end=805.00',
+      recordingPath: '/courses/sample/lectures/lecture-01/recording',
+      seconds: 760,
+      endSeconds: 805,
+    })
+
+    const content =
+      'Topic explained.' +
+      ' [12:40\u201313:25](/courses/sample/lectures/lecture-01/recording?t=760.00&end=805.00#quri-moment)' +
+      ' More text.'
+    expect([...placedMoments(content)]).toEqual([
+      '/courses/sample/lectures/lecture-01/recording|760.00|805.00',
+    ])
+    expect(stripMomentChips(content)).toBe('Topic explained. More text.')
+
+    const citations = [
+      {
+        title: 'Unit 1-4, 12:40\u201313:25',
+        documentType: 'link',
+        externalUrl:
+          origin + '/courses/sample/lectures/lecture-01/recording?t=760.00&end=805.00',
+      },
+      { title: 'Handout', documentType: 'file', externalUrl: null },
+    ]
+    expect(citationsOutsideAnswer(content, citations, origin).map((c) => c.title)).toEqual([
+      'Handout',
+    ])
+  })
 })

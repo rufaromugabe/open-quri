@@ -2,13 +2,10 @@
 
 export type HlsLang = string
 
-/** `hls/<lang>.m3u8` beside the MP4 the recording points at, or null when the URL is not an MP4. */
-export function hlsPlaylistFor(videoUrl: string, locale: string): string | null {
+/** The HLS playlist returned by the recording API, or null when the URL is not HLS. */
+export function hlsPlaylistFor(videoUrl: string): string | null {
   if (!videoUrl) return null
-  const match = /^(.*\/)[^/?#]+\.mp4(\?[^#]*)?$/i.exec(videoUrl)
-  if (!match) return null
-  const lang = /^[a-z]{2,3}(-[a-z0-9]+)?$/i.test(locale) ? locale.toLowerCase() : 'en'
-  return `${match[1]}hls/${lang}.m3u8`
+  return /^[^#]+\.m3u8(?:\?[^#]*)?$/i.test(videoUrl) ? videoUrl : null
 }
 
 /** Start position handed to the loader before any media is requested. */
@@ -21,17 +18,15 @@ export function nativeHlsSrc(playlist: string, time: number): string {
   return time > 0.2 ? `${playlist}#t=${time.toFixed(3)}` : playlist
 }
 
-export type HlsEngine = 'hlsjs' | 'native' | 'mp4'
+export type HlsEngine = 'hlsjs' | 'native' | 'unsupported'
 
 export function chooseHlsEngine(input: {
-  playlistAvailable: boolean
   mseSupported: boolean
   nativeHls: boolean
 }): HlsEngine {
-  if (!input.playlistAvailable) return 'mp4'
   if (input.mseSupported) return 'hlsjs'
   if (input.nativeHls) return 'native'
-  return 'mp4'
+  return 'unsupported'
 }
 
 /** Distinguish an absent playlist from a temporary failure to fetch it. */
@@ -60,9 +55,9 @@ export function hlsErrorAction(
   details: string,
   status: number | undefined,
   attempt: number
-): 'retry' | 'fallback' {
+): 'retry' | 'unavailable' {
   if (type === 'networkError') {
-    return status === 404 || status === 410 ? 'fallback' : 'retry'
+    return status === 404 || status === 410 ? 'unavailable' : 'retry'
   }
   if (
     [
@@ -78,9 +73,9 @@ export function hlsErrorAction(
     ].includes(details) ||
     type === 'keySystemError'
   ) {
-    return 'fallback'
+    return 'unavailable'
   }
   // Give a decoding or other media failure one HLS recovery attempt.
-  if (type === 'mediaError' || type === 'muxError') return attempt > 0 ? 'fallback' : 'retry'
-  return attempt > 0 ? 'fallback' : 'retry'
+  if (type === 'mediaError' || type === 'muxError') return attempt > 0 ? 'unavailable' : 'retry'
+  return attempt > 0 ? 'unavailable' : 'retry'
 }

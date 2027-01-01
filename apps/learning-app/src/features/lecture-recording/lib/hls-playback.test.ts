@@ -1,15 +1,23 @@
 import { describe, expect, it } from 'vitest'
-import { chooseHlsEngine, hlsPlaylistFor, hlsStartPosition, nativeHlsSrc } from './hls-playback'
+import {
+  chooseHlsEngine,
+  hlsErrorAction,
+  hlsPlaylistFor,
+  hlsStartPosition,
+  nativeHlsSrc,
+} from './hls-playback'
 
 describe('hls playback helpers', () => {
-  it('finds the language playlist beside the MP4', () => {
-    expect(hlsPlaylistFor('https://example.test/static/recordings/c/l/dubbed-en.mp4', 'en')).toBe(
+  it('accepts HLS playlist URLs and rejects MP4 or other media URLs', () => {
+    expect(hlsPlaylistFor('https://example.test/static/recordings/c/l/hls/en.m3u8')).toBe(
       'https://example.test/static/recordings/c/l/hls/en.m3u8'
     )
-    expect(hlsPlaylistFor('/static/recordings/c/l/original-ja.mp4', 'ja')).toBe(
-      '/static/recordings/c/l/hls/ja.m3u8'
+    expect(hlsPlaylistFor('/static/recordings/c/l/hls/ja.m3u8?v=1')).toBe(
+      '/static/recordings/c/l/hls/ja.m3u8?v=1'
     )
-    expect(hlsPlaylistFor('/static/recordings/c/l/audio.m4a', 'en')).toBeNull()
+    expect(hlsPlaylistFor('https://example.test/static/recordings/c/l/dubbed-en.mp4')).toBeNull()
+    expect(hlsPlaylistFor('/static/recordings/c/l/audio.m4a')).toBeNull()
+    expect(hlsPlaylistFor('')).toBeNull()
   })
 
   it('sets the start position before loading', () => {
@@ -19,18 +27,17 @@ describe('hls playback helpers', () => {
     expect(nativeHlsSrc('/x/hls/en.m3u8', 0)).toBe('/x/hls/en.m3u8')
   })
 
-  it('uses hls.js where MSE exists, native HLS on Safari, MP4 otherwise', () => {
-    expect(chooseHlsEngine({ playlistAvailable: true, mseSupported: true, nativeHls: true })).toBe(
-      'hlsjs'
-    )
-    expect(chooseHlsEngine({ playlistAvailable: true, mseSupported: false, nativeHls: true })).toBe(
-      'native'
-    )
-    expect(
-      chooseHlsEngine({ playlistAvailable: false, mseSupported: true, nativeHls: false })
-    ).toBe('mp4')
-    expect(
-      chooseHlsEngine({ playlistAvailable: true, mseSupported: false, nativeHls: false })
-    ).toBe('mp4')
+  it('uses hls.js where MSE exists, native HLS on Safari, and unsupported otherwise', () => {
+    expect(chooseHlsEngine({ mseSupported: true, nativeHls: true })).toBe('hlsjs')
+    expect(chooseHlsEngine({ mseSupported: false, nativeHls: true })).toBe('native')
+    expect(chooseHlsEngine({ mseSupported: false, nativeHls: false })).toBe('unsupported')
+  })
+
+  it('marks terminal HLS errors as unavailable and retries transient ones', () => {
+    expect(hlsErrorAction('networkError', 'manifestLoadError', 404, 0)).toBe('unavailable')
+    expect(hlsErrorAction('networkError', 'manifestLoadError', 410, 0)).toBe('unavailable')
+    expect(hlsErrorAction('networkError', 'manifestLoadError', 503, 0)).toBe('retry')
+    expect(hlsErrorAction('mediaError', 'bufferAppendError', undefined, 0)).toBe('retry')
+    expect(hlsErrorAction('mediaError', 'bufferAppendError', undefined, 1)).toBe('unavailable')
   })
 })

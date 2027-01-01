@@ -18,9 +18,13 @@ export default function RecordingPage() {
   const $api = useApi()
   const displayLocale = useLocaleStore((s) => s.locale)
   const [searchParams] = useSearchParams()
-  // ?t=<seconds> opens the recording at that moment (links from chat citations).
+  // ?t=<seconds> (and optional &end=<seconds>) opens the recording at that moment or range.
   const momentParam = searchParams.get('t')
+  const endParam = searchParams.get('end')
   const startAt = parseMomentParam(momentParam)
+  const rawEndAt = parseMomentParam(endParam)
+  const endAt = startAt !== null && rawEndAt !== null && rawEndAt > startAt ? rawEndAt : null
+  const startAtKey = endParam ? `${momentParam ?? ''}|${endParam}` : momentParam
   const { courseSlug, lectureSlug } = useParams<{
     courseSlug: string
     lectureSlug: string
@@ -115,7 +119,8 @@ export default function RecordingPage() {
       onPlaybackRateChange={setPlaybackRate}
       onSearchQueryChange={setSearchQuery}
       startAt={startAt}
-      startAtKey={momentParam}
+      endAt={endAt}
+      startAtKey={startAtKey}
     />
   )
 }

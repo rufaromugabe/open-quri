@@ -29,6 +29,20 @@ def _resolve_media_url(
     return f"{base}/static/recordings/{course_slug}/{lecture_slug}/{cleaned}"
 
 
+def _hls_playlist(raw_url: str, locale: str) -> str:
+    """The HLS playlist for one language. Stored metadata may still name the source file."""
+    raw = raw_url.split("?", 1)[0].split("#", 1)[0]
+    if raw.lower().endswith(".m3u8"):
+        return raw_url
+    lang = locale.lower() if re.fullmatch(r"[a-zA-Z]{2,3}(-[a-zA-Z0-9]+)?", locale) else "en"
+    if raw_url.startswith(("http://", "https://", "/")):
+        directory = raw.rsplit("/", 1)[0]
+        return f"{directory}/hls/{lang}.m3u8"
+    cleaned = raw.lstrip("./")
+    directory = cleaned.rsplit("/", 1)[0] + "/" if "/" in cleaned else ""
+    return f"{directory}hls/{lang}.m3u8"
+
+
 @router.get(
     "/v1/courses/{course_slug}/lectures/{lecture_slug}/recording",
     response_model=LectureRecording,
@@ -57,11 +71,11 @@ async def get_lecture_recording(
     payload = json.loads(recording_file.read_text(encoding="utf-8"))
     media = payload.get("media")
     if isinstance(media, dict):
-        for track in media.values():
+        for locale, track in media.items():
             if isinstance(track, dict) and isinstance(track.get("videoUrl"), str):
                 track["videoUrl"] = signed_media_url(
                     _resolve_media_url(
-                        track["videoUrl"],
+                        _hls_playlist(track["videoUrl"], locale),
                         public_base_url=settings.public_base_url,
                         course_slug=course_slug,
                         lecture_slug=lecture_slug,

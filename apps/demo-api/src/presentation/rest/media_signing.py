@@ -2,8 +2,7 @@
 
 MEDIA_BACKEND=r2 turns signing on; anything else (default "local") keeps serving
 from the VPS under /static/recordings. The signature sits in the URL path, not the
-query string, because the player derives hls/<lang>.m3u8 from the MP4 URL and drops
-any query string, and because relative playlist URIs then inherit the signed prefix.
+query string, because relative playlist URIs then inherit the signed prefix.
 """
 
 from __future__ import annotations
